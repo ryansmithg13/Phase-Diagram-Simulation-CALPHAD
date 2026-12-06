@@ -146,7 +146,7 @@ end
 
 function check_fe_c()
     database = fe_c_interactions();
-    require(numel(database.parameters) == 13, 'Fe-C parameter count');
+    require(numel(database.parameters) == 17, 'Fe-C parameter count');
     T = 1800;
     x_c = 0.2;
     x_fe = 0.8;
@@ -209,7 +209,7 @@ end
 
 function check_fe_cr_ni()
     database = fe_cr_ni_interactions();
-    require(numel(database.parameters) == 31, 'Fe-Cr-Ni parameter count');
+    require(numel(database.parameters) == 33, 'Fe-Cr-Ni parameter count');
     require_missing(database, 'BCC_A2', {{'FE', 'NI'}, {'VA'}});
     require_missing(database, 'FCC_A1', {{'FE', 'NI'}, {'VA'}});
     require_missing(database, 'HCP_A3', {{'CR', 'NI'}, {'VA'}});
@@ -298,6 +298,20 @@ function check_fe_c_cited()
         'Fe:C and Fe:VA magnetic end-members are both 1043 and 2.22');
     cold = calphad.magnetic.bcc_gibbs(database, 'BCC_A2', {1, [0; 1]}, 200);
     require(~cold.ok && isnan(cold.G), 'bcc magnetic pieces start at 298.15 K');
+
+    cementite = calphad.magnetic.cementite_gibbs( ...
+        database, 'CEMENTITE_D011', {1, [1; 0]}, 400);
+    require(cementite.ok && cementite.p == 0.28 && cementite.afm_factor == -3, ...
+        'cementite uses p = 0.28 and AFM factor -3');
+    require(cementite.Tc_raw == 485 && cementite.beta_raw == 1.51, 'cementite FE:C magnetic');
+    check_ihj_p('cementite 400 K', cementite, 400, 485, 1.51, 0.28);
+    vacant_mag = calphad.magnetic.cementite_gibbs( ...
+        database, 'CEMENTITE_D011', {1, [0; 1]}, 400);
+    require(vacant_mag.ok && vacant_mag.Tc_raw == 485 && vacant_mag.beta_raw == 1.51, ...
+        'cementite FE:VA magnetic');
+    bcc_same = calphad.magnetic.ihj_bcc(400, 485, 1.51);
+    require(abs(cementite.G - bcc_same.G) > 1, ...
+        'cementite p = 0.28 is not the BCC p = 0.4 value');
 end
 
 function check_fe_cr_ni_cited()
@@ -320,9 +334,9 @@ function check_fe_cr_ni_cited()
 
     y_cr = 0.3;
     y_fe = 0.7;
-    Tc = y_fe * 1043 + y_cr * y_fe * (1650 + 550 * (y_cr - y_fe));
-    beta = y_fe * 2.22 + y_cr * y_fe * (-0.85);
-    require(abs(Tc - 1030.4) < 1e-9 && abs(beta - 1.3755) < 1e-12, 'Cr-Fe magnetic literals');
+    Tc = y_cr * (-311.5) + y_fe * 1043 + y_cr * y_fe * (1650 + 550 * (y_cr - y_fe));
+    beta = y_cr * 0.008 + y_fe * 2.22 + y_cr * y_fe * (-0.85);
+    require(abs(Tc - 936.95) < 1e-9 && abs(beta - 1.3779) < 1e-12, 'Cr-Fe magnetic literals');
     out = calphad.magnetic.bcc_gibbs(database, 'BCC_A2', {[y_cr; y_fe; 0], 1}, 800);
     require(out.ok, 'Cr-Fe magnetic sum');
     check_close('Cr-Fe Tc', out.Tc_raw, Tc);
@@ -332,6 +346,42 @@ function check_fe_cr_ni_cited()
     flipped = calphad.magnetic.ihj_bcc(800, -Tc, -beta);
     direct = calphad.magnetic.ihj_bcc(800, Tc, beta);
     check_close('AFM factor -1', flipped.G, direct.G);
+
+    pure_cr = calphad.magnetic.bcc_gibbs(database, 'BCC_A2', {[1; 0; 0], 1}, 400);
+    require(pure_cr.ok && pure_cr.Tc_raw == -311.5 && pure_cr.beta_raw == 0.008, ...
+        'Cr Neel temperature and moment from Dinsdale');
+    require(abs(pure_cr.Tc - 311.5) < 1e-12 && abs(pure_cr.beta - 0.008) < 1e-15, ...
+        'AFM factor -1 recovers TN = 311.5');
+    check_ihj('pure Cr 400 K', pure_cr, 400, 311.5, 0.008);
+end
+
+function check_ihj_p(label, out, T, Tc, beta, p)
+    [g, dg] = hand_g_p(T / Tc, p, T / Tc <= 1);
+    R = calphad.data_model.R;
+    ln_term = log(beta + 1);
+    check_close([label ' G'], out.G, R * T * ln_term * g);
+    check_close([label ' dG/dT'], out.dGdT, R * ln_term * (g + (T / Tc) * dg));
+    A = 518 / 1125 + (11692 / 15975) * (1 / p - 1);
+    if p == 0.28
+        check_close('Dinsdale D for p = 0.28', A, 2.342456517);
+    end
+end
+
+function [g, dg_dtau] = hand_g_p(tau, p, below)
+    A = 518 / 1125 + (11692 / 15975) * (1 / p - 1);
+    scale = 1 / A;
+    if below
+        short_range = (474 / 497) * (1 / p - 1);
+        series = 79 / (140 * p * tau) + short_range * (tau^3 / 6 + tau^9 / 135 + tau^15 / 600);
+        g = 1 - scale * series;
+        dseries = -79 / (140 * p * tau^2) + short_range * (tau^2 / 2 + tau^8 / 15 + tau^14 / 40);
+        dg_dtau = -scale * dseries;
+    else
+        series = tau^(-5) / 10 + tau^(-15) / 315 + tau^(-25) / 1500;
+        g = -scale * series;
+        dseries = -0.5 * tau^(-6) - (1 / 21) * tau^(-16) - (1 / 60) * tau^(-26);
+        dg_dtau = -scale * dseries;
+    end
 end
 
 function check_ihj(label, out, T, Tc, beta)

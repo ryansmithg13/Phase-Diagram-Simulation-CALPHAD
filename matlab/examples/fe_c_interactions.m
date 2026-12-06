@@ -50,10 +50,17 @@ function database = fe_c_interactions()
 %     TC(FE:VA) = 1043, BMAGN(FE:VA) = 2.22     tag 79Agr
 %       J. Agren, Metall. Trans. A 10A (1979) 1847-1852
 %     TC(FE:C) = 1043, BMAGN(FE:C) = 2.22       tag 85Gus
-%   Cementite magnetic parameters in that file are TC = 485 and BMAGN = 1.51
-%   with MAGNETIC -3.0 0.28. They are not BCC p = 0.4 values, so they are
-%   not stored for the Hillert-Jarl BCC function. The Hallstedt quote uses
-%   BMAGN = 1.008 and the same p = 0.28.
+%   Cementite magnetic parameters in that file, evaluated by
+%   calphad.magnetic.cementite_gibbs with p = 0.28 and antiferromagnetic
+%   factor -3 (TYPE_DEFINITION MAGNETIC -3.0 0.28), not by the BCC function:
+%     TC(FE:C) = 485          tag 10Hal (Hallstedt et al. 2010, as cited
+%                             by the supplementary file; that paper was not opened)
+%     BMAGN(FE:C) = 1.51      tag 16Goe
+%     TC(FE:VA) = 485         tag 16Goe
+%     BMAGN(FE:VA) = 1.51     tag 16Goe
+%   The pycalphad quote of a Hallstedt description uses BMAGN = 1.008.
+%   That number is not in the supplementary file, and the Hallstedt paper
+%   was not opened, so 1.008 is not stored.
 %
 %   Omitted phases and parameters:
 %   - Graphite and diamond are pure carbon; graphite is stored only so
@@ -115,6 +122,10 @@ function database = fe_c_interactions()
         mag_par('BMAGN', 'BCC_A2', {{'FE'}, {'VA'}}, 2.22, '79Agr')
         mag_par('TC', 'BCC_A2', {{'FE'}, {'C'}}, 1043, '85Gus')
         mag_par('BMAGN', 'BCC_A2', {{'FE'}, {'C'}}, 2.22, '85Gus')
+        mag_par('TC', 'CEMENTITE_D011', {{'FE'}, {'C'}}, 485, '10Hal')
+        mag_par('BMAGN', 'CEMENTITE_D011', {{'FE'}, {'C'}}, 1.51, '16Goe')
+        mag_par('TC', 'CEMENTITE_D011', {{'FE'}, {'VA'}}, 485, '16Goe')
+        mag_par('BMAGN', 'CEMENTITE_D011', {{'FE'}, {'VA'}}, 1.51, '16Goe')
         };
     database = dm.database(elements, species, ghser_fe, phases, parameters);
 end

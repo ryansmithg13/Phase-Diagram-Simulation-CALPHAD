@@ -70,8 +70,14 @@ function database = fe_cr_ni_interactions()
 %       prints the same two constants with no paper tag on the line.
 %     TC(CR,FE:VA;0) = 1650, TC(CR,FE:VA;1) = 550, BMAGN(CR,FE:VA;0) = -0.85
 %       tag 1987And, and the same three numbers in Dreval Table 2.
-%   A Cr-Fe magnetic sum from this file is the Fe end-member plus that
-%   interaction. It is not the full Andersson description.
+%   A Cr-Fe magnetic sum from this file is the Cr and Fe end-members
+%   plus that interaction. Nickel's end-member is not included.
+%   BCC chromium, from A. T. Dinsdale, Calphad 15 (1991) 317-425,
+%   the Cr page "Data for Cr in the form of G-HSER", which prints
+%   TN = 311.5 and beta = 0.008 for BCC_A2. The same pair is repeated
+%   under "Data for Cr relative to paramagnetic BCC_A2". Dinsdale's p for
+%   BCC_A2 is 0.40. Stored as TC = -311.5 so the BCC antiferromagnetic
+%   factor -1 recovers that Neel temperature, and BMAGN = 0.008 as printed.
 %
 %   Omitted on purpose:
 %   - Bcc and fcc Fe-Ni interactions. The TDB attributes them to
@@ -89,10 +95,10 @@ function database = fe_cr_ni_interactions()
 %     Hillert coefficient (including a zero excess) is stored.
 %     G(NI:CR:NI) = 175400 is tagged to P. Gustafson, internal report
 %     No. 74, KTH, March 1987, which was not available.
-%   - Cr and Ni unary BCC magnetic end-members. The NIMS lines
-%     TC(CR:VA) = -311.5, BMAGN(CR:VA) = -0.008, TC(NI:VA) = 575, and
-%     BMAGN(NI:VA) = 0.85 have no paper tag, and A. T. Dinsdale,
-%     Calphad 15 (1991) 317-425, was not opened.
+%   - BCC nickel TC and beta. The nickel pages of Dinsdale, Calphad 15
+%     (1991) 317-425, were not in the text that could be read. The untagged
+%     NIMS lines TC(NI:VA) = 575 and BMAGN(NI:VA) = 0.85 are not used
+%     in their place.
 %   - TC(CR,NI:VA) and BMAGN(CR,NI:VA), tagged to unpublished Chart work,
 %     and TC(FE,NI:VA) and BMAGN(FE,NI:VA), tagged 1985Xing.
 %   - Unary lattice-stability functions (GLIQCR, GBCCFE, GFCCNI, and the
@@ -142,6 +148,8 @@ function database = fe_cr_ni_interactions()
         Lpar('FCC_A1', {{'CR', 'FE', 'NI'}, {'VA'}}, 1, -6500, '1999Mie')
         Lpar('FCC_A1', {{'CR', 'FE', 'NI'}, {'VA'}}, 2, 48000, '1999Mie')
         Lpar('HCP_A3', {{'CR', 'FE'}, {'VA'}}, 0, [10833, -7.477], '1992Lee')
+        series_par('TC', 'BCC_A2', {{'CR'}, {'VA'}}, 0, -311.5, '91Din')
+        series_par('BMAGN', 'BCC_A2', {{'CR'}, {'VA'}}, 0, 0.008, '91Din')
         series_par('TC', 'BCC_A2', {{'FE'}, {'VA'}}, 0, 1043, '79Agr')
         series_par('BMAGN', 'BCC_A2', {{'FE'}, {'VA'}}, 0, 2.22, '79Agr')
         series_par('TC', 'BCC_A2', {{'CR', 'FE'}, {'VA'}}, 0, 1650, '1987And')

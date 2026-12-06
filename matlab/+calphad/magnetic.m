@@ -44,7 +44,34 @@ classdef magnetic
             if ~tok
                 return
             end
-            [G, dGdT, Tc_used, beta_used] = calphad.magnetic.evaluate_ihj(T, Tc, beta);
+            [G, dGdT, Tc_used, beta_used] = calphad.magnetic.evaluate_ihj( ...
+                T, Tc, beta, calphad.magnetic.P_BCC, calphad.magnetic.AFM_BCC);
+            out.ok = true;
+            out.Tc = Tc_used;
+            out.beta = beta_used;
+            out.G = G;
+            out.dGdT = dGdT;
+        end
+
+        function out = ihj(T, Tc, beta, p, afm_factor)
+        %IHJ Hillert-Jarl energy for a stated structure factor and AFM factor.
+        %   p = 0.4 is BCC. p = 0.28 is the value Dinsdale prints for the
+        %   other common structures, and the value on the cementite and fcc
+        %   lines of the Gohring supplementary file. A negative Tc is divided
+        %   by afm_factor. A negative beta is replaced by its absolute value.
+            [T, tok] = calphad.magnetic.temperature_ok(T);
+            Tc = calphad.magnetic.one_real(Tc, 'Tc');
+            beta = calphad.magnetic.one_real(beta, 'beta');
+            p = calphad.magnetic.one_real(p, 'p');
+            afm_factor = calphad.magnetic.one_real(afm_factor, 'afm_factor');
+            if p <= 0 || afm_factor == 0
+                error('calphad:InvalidRecord', 'p must be positive and the AFM factor nonzero.');
+            end
+            out = calphad.magnetic.structure_point(Tc, beta, p, afm_factor);
+            if ~tok
+                return
+            end
+            [G, dGdT, Tc_used, beta_used] = calphad.magnetic.evaluate_ihj(T, Tc, beta, p, afm_factor);
             out.ok = true;
             out.Tc = Tc_used;
             out.beta = beta_used;
@@ -68,7 +95,8 @@ classdef magnetic
                 out.beta_raw = NaN;
                 return
             end
-            [G, dGdT, Tc_used, beta_used] = calphad.magnetic.evaluate_ihj(T, Tc, beta);
+            [G, dGdT, Tc_used, beta_used] = calphad.magnetic.evaluate_ihj( ...
+                T, Tc, beta, calphad.magnetic.P_BCC, calphad.magnetic.AFM_BCC);
             out.ok = true;
             out.Tc_raw = Tc;
             out.beta_raw = beta;
@@ -76,6 +104,15 @@ classdef magnetic
             out.beta = beta_used;
             out.G = G;
             out.dGdT = dGdT;
+        end
+
+        function out = cementite_gibbs(database, phase, site_fractions, T)
+        %CEMENTITE_GIBBS Hillert-Jarl energy with p = 0.28 and AFM factor -3.
+        %   Those two constants are the CEMENTITE_D011 line
+        %   MAGNETIC -3.0 0.28 in the Gohring supplementary TDB. They are
+        %   not the BCC values.
+            out = calphad.magnetic.structured_gibbs( ...
+                database, phase, site_fractions, T, 0.28, -3);
         end
     end
 
@@ -108,9 +145,44 @@ classdef magnetic
             out.dGdT = NaN;
         end
 
-        function [G, dGdT, Tc, beta] = evaluate_ihj(T, Tc, beta)
+        function out = structured_gibbs(database, phase, site_fractions, T, p, afm_factor)
+            phase = calphad.magnetic.resolve_phase(database, phase);
+            y = calphad.magnetic.phase_fractions(phase, site_fractions);
+            [T, tok] = calphad.magnetic.temperature_ok(T);
+            [Tc, ~, tc_ok] = calphad.magnetic.sum_kind(database, phase, y, T, 'TC');
+            [beta, ~, beta_ok] = calphad.magnetic.sum_kind(database, phase, y, T, 'BMAGN');
+            out = calphad.magnetic.structure_point(Tc, beta, p, afm_factor);
+            if ~tok || ~tc_ok || ~beta_ok
+                out.Tc_raw = NaN;
+                out.beta_raw = NaN;
+                return
+            end
+            [G, dGdT, Tc_used, beta_used] = calphad.magnetic.evaluate_ihj( ...
+                T, Tc, beta, p, afm_factor);
+            out.ok = true;
+            out.Tc_raw = Tc;
+            out.beta_raw = beta;
+            out.Tc = Tc_used;
+            out.beta = beta_used;
+            out.G = G;
+            out.dGdT = dGdT;
+        end
+
+        function out = structure_point(Tc, beta, p, afm_factor)
+            out.ok = false;
+            out.p = p;
+            out.afm_factor = afm_factor;
+            out.Tc_raw = Tc;
+            out.beta_raw = beta;
+            out.Tc = NaN;
+            out.beta = NaN;
+            out.G = NaN;
+            out.dGdT = NaN;
+        end
+
+        function [G, dGdT, Tc, beta] = evaluate_ihj(T, Tc, beta, p, afm_factor)
             if Tc < 0
-                Tc = Tc / calphad.magnetic.AFM_BCC;
+                Tc = Tc / afm_factor;
             end
             if beta < 0
                 beta = -beta;
@@ -121,15 +193,14 @@ classdef magnetic
                 return
             end
             tau = T / Tc;
-            [g, dg_dtau] = calphad.magnetic.g_function(tau);
+            [g, dg_dtau] = calphad.magnetic.g_function(tau, p);
             ln_term = log(beta + 1);
             R = calphad.data_model.R;
             G = R * T * ln_term * g;
             dGdT = R * ln_term * (g + tau * dg_dtau);
         end
 
-        function [g, dg_dtau] = g_function(tau)
-            p = calphad.magnetic.P_BCC;
+        function [g, dg_dtau] = g_function(tau, p)
             A = 518 / 1125 + (11692 / 15975) * (1 / p - 1);
             scale = 1 / A;
             short_range = (474 / 497) * (1 / p - 1);
