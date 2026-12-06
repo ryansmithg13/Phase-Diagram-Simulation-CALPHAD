@@ -787,15 +787,19 @@ classdef equilibrium
             end
             names = phase.constituents{mixing};
             y = calphad.equilibrium.pure_y(phase);
-            if numel(phase.constituents) == 1
+            % (A,B) or (A,B)(Va): the atom fraction is the site fraction.
+            % A vacancy spectator adds no atoms. (Fe)(C,Va) is the other
+            % case, handled below, because the metal sublattice is not Va.
+            if numel(phase.constituents) == 1 || calphad.equilibrium.vacancy_spectators(phase, mixing)
                 slot = find(strcmp(names, x_symbol), 1);
                 if isempty(slot)
+                    y = [];
                     return
                 end
                 column = zeros(2, 1);
                 column(slot) = x_value;
                 column(3 - slot) = 1 - x_value;
-                y{1} = column;
+                y{mixing} = column;
                 return
             end
             % Interstitial (metal)(C,VA): x = a_i y_i / (a_metal + a_i y_i).
@@ -825,6 +829,24 @@ classdef equilibrium
             column(carbon) = y_carbon;
             column(3 - carbon) = 1 - y_carbon;
             y{mixing} = column;
+        end
+
+        function flag = vacancy_spectators(phase, mixing)
+        %VACANCY_SPECTATORS True when every other sublattice is only Va.
+        %   (Ag,Cu)(Va) is substitutional. (Fe)(C,Va) is not: Fe is the
+        %   spectator, and carbon is the interstitial.
+            flag = true;
+            for s = 1:numel(phase.constituents)
+                if s == mixing
+                    continue
+                end
+                for i = 1:numel(phase.constituents{s})
+                    if ~strcmp(phase.constituents{s}{i}, 'VA')
+                        flag = false;
+                        return
+                    end
+                end
+            end
         end
 
         function entry = phase_entry(point, atom_fraction)

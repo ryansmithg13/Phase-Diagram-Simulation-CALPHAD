@@ -22,6 +22,7 @@ function check_equilibrium()
     check_ideal_multicomponent(4);
     check_fe_c_constitutions();
     check_binary_invariants();
+    check_ag_cu_copper_solubility();
     fprintf('equilibrium checks passed\n');
 end
 
@@ -233,6 +234,53 @@ function check_binary_invariants()
     require(numel(found) == 1 && strcmp(found.kind, 'peritectoid'), 'middle solid stable on cooling is a peritectoid');
     require(strcmp(found.name, 'peritectoid ALPHA + BETA + GAMMA'), 'peritectoid name lists the three phases');
     check_close('peritectoid T', found.T, 625, 1);
+end
+
+function check_ag_cu_copper_solubility()
+    % (Ag,Cu)(Va) is substitutional. The copper-rich solvus below the
+    % eutectic and the solidus above it are the same common tangent.
+    database = ag_cu_assessed();
+    options = calphad.data_model.solver_options('grid_n', 41);
+    diagram = calphad.equilibrium.map_binary(database, 'CU', 1030:5:1080, ...
+        {'LIQUID', 'FCC_A1'}, options);
+    solvus_T = -inf;
+    solvus = [NaN, NaN];
+    solidus_T = inf;
+    solidus_x = NaN;
+    for k = 1:numel(diagram.ties)
+        tie = diagram.ties(k);
+        both_fcc = strcmp(tie.phase_left, 'FCC_A1') && strcmp(tie.phase_right, 'FCC_A1');
+        if both_fcc && tie.T >= solvus_T
+            solvus_T = tie.T;
+            solvus = [tie.x_left, tie.x_right];
+        end
+        copper_solidus = strcmp(tie.phase_left, 'LIQUID') && strcmp(tie.phase_right, 'FCC_A1') && tie.x_right > 0.5;
+        if copper_solidus && tie.T <= solidus_T
+            solidus_T = tie.T;
+            solidus_x = tie.x_right;
+        end
+    end
+    require(all(isfinite(solvus)) && isfinite(solidus_x), ...
+        'copper-rich fcc meets the liquid on both sides of the eutectic');
+    check_close('copper solubility through the eutectic', solidus_x, solvus(2), 0.01);
+    dx = 1e-4;
+    left = fcc_slope(database, solvus(1), solvus_T, dx);
+    right = fcc_slope(database, solvus(2), solvus_T, dx);
+    check_close('fcc gap slope', left.slope, right.slope, 5);
+    gap = right.G - (left.G + left.slope * (solvus(2) - solvus(1)));
+    check_close('fcc gap tangent', gap, 0, 5);
+    fprintf('Ag-Cu copper solubility %.6g at %.0f K and %.6g at %.0f K\n', ...
+        solvus(2), solvus_T, solidus_x, solidus_T);
+end
+
+function side = fcc_slope(database, x, T, dx)
+    side.G = fcc_energy(database, x, T);
+    side.slope = (fcc_energy(database, x + dx, T) - fcc_energy(database, x - dx, T)) / (2 * dx);
+end
+
+function G = fcc_energy(database, x, T)
+    point = calphad.equilibrium.constitution_energy(database, 'FCC_A1', {[1 - x; x], 1}, T);
+    G = point.G_atom;
 end
 
 function database = ideal_eutectic_database()
