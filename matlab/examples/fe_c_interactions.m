@@ -22,18 +22,46 @@ function database = fe_c_interactions()
 %   Constituent order is the order printed in the TDB. For a binary L the
 %   Redlich-Kister difference is first constituent minus second.
 %
-%   Not entered, because this file is the interaction model rather than a
-%   full database: GHSER and end-member G expressions, and every TC/BMAGN
-%   magnetic parameter.
+%   Cementite has no excess L in any description that was actually read.
+%   The same supplementary file writes two end-members and no
+%   L(CEMENTITE,FE:C,VA). Those end-members are entered as G, not as an
+%   invented interaction:
+%     G(FE:C) = -8983 + 658.38 T - 113.578 T ln T - 0.003059 T^2 + 610500/T
+%               tag 16Goe (Goehring, Fabrichnaya, Leineweber, Mittemeijer,
+%               CALPHAD 52 (2016) 38-46; the paper itself was not opened)
+%     G(FE:VA) = 3*GHSERFE + 44782 - 11.59 T    tag 16Goe
+%   GHSERFE is the function printed in that file:
+%     298.15-1811: 1225.7 + 124.134 T - 23.5143 T ln T - 0.00439752 T^2
+%                  - 5.8927e-8 T^3 + 77359/T
+%     1811-6000:  -25383.581 + 299.31255 T - 46 T ln T + 2.29603e31 T^(-9)
+%   P. Gustafson, Scand. J. Metall. 14 (1985) 259-267, was not available
+%   as open text. The open thesis of S. Bechter (Montanuniversitaet Leoben,
+%   2022, https://pure.unileoben.ac.at/ws/portalfiles/portal/18601377/AC16854681.pdf)
+%   reproduces Gustafson's cementite as the stoichiometric compound (Fe)3(C)
+%   with no C,VA interaction. B. Hallstedt et al., CALPHAD 34 (2010) 129-133,
+%   DOI 10.1016/j.calphad.2010.01.004, was not opened. The pycalphad cementite
+%   example quotes a stoichiometric Hallstedt description (no L):
+%   https://pycalphad.org/docs/latest/examples/2_Computing_Properties/3_CementiteAnalysis.html
+%   That quoted description is not entered, so it does not sit beside the
+%   Goehring end-members as a second model.
+%
+%   BCC magnetic parameters in the same supplementary file, structure factor
+%   p = 0.4 and antiferromagnetic factor -1 (TYPE_DEFINITION MAGNETIC -1.0 0.4):
+%     TC(FE:VA) = 1043, BMAGN(FE:VA) = 2.22     tag 79Agr
+%       J. Agren, Metall. Trans. A 10A (1979) 1847-1852
+%     TC(FE:C) = 1043, BMAGN(FE:C) = 2.22       tag 85Gus
+%   Cementite magnetic parameters in that file are TC = 485 and BMAGN = 1.51
+%   with MAGNETIC -3.0 0.28. They are not BCC p = 0.4 values, so they are
+%   not stored for the Hillert-Jarl BCC function. The Hallstedt quote uses
+%   BMAGN = 1.008 and the same p = 0.28.
 %
 %   Omitted phases and parameters:
-%   - Cementite (CEMENTITE_D011) has end-member G(FE:C) and G(FE:VA) in
-%     the same file and no L(FE:C,VA) excess interaction.
 %   - Graphite and diamond are pure carbon; graphite is stored only so
 %     carbon has its stable phase.
 %   - Every nitrogen parameter, including liquid Fe,N and the ternary
 %     C,Fe,N terms (91Fri, 91Du) and the NEW C,N terms on fcc and hcp.
 %     Those belong to Fe-N-C, not to the binary interaction set.
+%   - Fcc and hcp magnetic parameters (p = 0.28 in the same file).
 %
 %   Liquid, one sublattice (C,Fe), tag 85Gus:
 %     L(C,FE;0) = -124320 + 28.5 T
@@ -63,7 +91,14 @@ function database = fe_c_interactions()
         dm.phase_record('BCC_A2', [1, 3], {{'FE'}, {'C', 'VA'}})
         dm.phase_record('FCC_A1', [1, 1], {{'FE'}, {'C', 'VA'}})
         dm.phase_record('HCP_A3', [1, 0.5], {{'FE'}, {'C', 'VA'}})
+        dm.phase_record('CEMENTITE_D011', [3, 1], {{'FE'}, {'C', 'VA'}})
         ];
+    ghser_fe = dm.function_record('GHSERFE', { ...
+        dm.piece(298.15, 1811, [1225.7, 124.134, -23.5143, -0.00439752, -5.8927e-8, 77359, 0, 0])
+        dm.piece(1811, 6000, [-25383.581, 299.31255, -46, 0, 0, 0, 0, 2.29603e31])
+        });
+    cementite_fe_va = dm.expr_add(dm.expr_mul(dm.expr_number(3), dm.expr_function('GHSERFE')), ...
+        dm.expr_add(dm.expr_number(44782), dm.expr_mul(dm.expr_number(-11.59), dm.expr_T())));
     parameters = { ...
         Lpar('LIQUID', {'C', 'FE'}, 0, [-124320, 28.5], '85Gus')
         Lpar('LIQUID', {'C', 'FE'}, 1, 19300, '85Gus')
@@ -72,8 +107,22 @@ function database = fe_c_interactions()
         Lpar('FCC_A1', {{'FE'}, {'C', 'VA'}}, 0, -34671, '85Gus')
         Lpar('HCP_A3', {{'FE'}, {'C', 'VA'}}, 0, -53059, '16Goehring')
         Lpar('HCP_A3', {{'FE'}, {'C', 'VA'}}, 1, -38756, '16Goehring')
+        dm.parameter_record('G', 'CEMENTITE_D011', {{'FE'}, {'C'}}, 0, ...
+            dm.piece(298.15, 6000, [-8983, 658.38, -113.578, -0.003059, 0, 610500, 0, 0]), '16Goe')
+        dm.parameter_record('G', 'CEMENTITE_D011', {{'FE'}, {'VA'}}, 0, ...
+            dm.piece(298.15, 6000, cementite_fe_va), '16Goe')
+        mag_par('TC', 'BCC_A2', {{'FE'}, {'VA'}}, 1043, '79Agr')
+        mag_par('BMAGN', 'BCC_A2', {{'FE'}, {'VA'}}, 2.22, '79Agr')
+        mag_par('TC', 'BCC_A2', {{'FE'}, {'C'}}, 1043, '85Gus')
+        mag_par('BMAGN', 'BCC_A2', {{'FE'}, {'C'}}, 2.22, '85Gus')
         };
-    database = dm.database(elements, species, [], phases, parameters);
+    database = dm.database(elements, species, ghser_fe, phases, parameters);
+end
+
+function parameter = mag_par(kind, phase_name, constituents, value, ref)
+    dm = calphad.data_model;
+    parameter = dm.parameter_record(kind, phase_name, constituents, 0, ...
+        dm.piece(298.15, 6000, [value, 0, 0, 0, 0, 0, 0, 0]), ref);
 end
 
 function parameter = Lpar(phase_name, constituents, degree, coefficients, ref)

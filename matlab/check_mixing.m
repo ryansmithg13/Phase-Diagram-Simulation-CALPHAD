@@ -15,7 +15,9 @@ function check_mixing()
     check_enthalpy_polynomial();
     check_curvature();
     check_fe_c();
+    check_fe_c_cited();
     check_fe_cr_ni();
+    check_fe_cr_ni_cited();
     check_reference_partials();
     check_rejections();
     fprintf('check_mixing passed\n');
@@ -144,7 +146,7 @@ end
 
 function check_fe_c()
     database = fe_c_interactions();
-    require(numel(database.parameters) == 7, 'Fe-C interaction count');
+    require(numel(database.parameters) == 13, 'Fe-C parameter count');
     T = 1800;
     x_c = 0.2;
     x_fe = 0.8;
@@ -207,7 +209,7 @@ end
 
 function check_fe_cr_ni()
     database = fe_cr_ni_interactions();
-    require(numel(database.parameters) == 23, 'Fe-Cr-Ni interaction count');
+    require(numel(database.parameters) == 31, 'Fe-Cr-Ni parameter count');
     require_missing(database, 'BCC_A2', {{'FE', 'NI'}, {'VA'}});
     require_missing(database, 'FCC_A1', {{'FE', 'NI'}, {'VA'}});
     require_missing(database, 'HCP_A3', {{'CR', 'NI'}, {'VA'}});
@@ -257,6 +259,129 @@ function check_fe_cr_ni()
 
     below = calphad.mixing.excess_G(database, 'LIQUID', x, 299);
     require(~below.ok, 'Fe-Cr-Ni range starts at 300 K');
+end
+
+function check_fe_c_cited()
+    database = fe_c_interactions();
+    T = 1000;
+    cementite = [-8983, 658.38, -113.578, -0.003059, 0, 610500, 0, 0];
+    [stored, ok] = calphad.gibbs.endmember_G(database, 'CEMENTITE_D011', {{'FE'}, {'C'}}, T);
+    require(ok, 'cementite FE:C');
+    check_close('cementite FE:C', stored, sgte_value(cementite, T));
+
+    ghser = sgte_value([1225.7, 124.134, -23.5143, -0.00439752, -5.8927e-8, 77359, 0, 0], T);
+    [va, va_ok] = calphad.gibbs.endmember_G(database, 'CEMENTITE_D011', {{'FE'}, {'VA'}}, T);
+    require(va_ok, 'cementite FE:VA');
+    check_close('cementite FE:VA', va, 3 * ghser + 44782 - 11.59 * T);
+    ghser_high = sgte_value([-25383.581, 299.31255, -46, 0, 0, 0, 0, 2.29603e31], 2000);
+    [va_high, high_ok] = calphad.gibbs.endmember_G(database, 'CEMENTITE_D011', {{'FE'}, {'VA'}}, 2000);
+    require(high_ok, 'cementite FE:VA above 1811 K');
+    check_close('cementite FE:VA high', va_high, 3 * ghser_high + 44782 - 11.59 * 2000);
+
+    vacant = calphad.mixing.excess_G(database, 'CEMENTITE_D011', {1, [0.2; 0.8]}, T);
+    require(vacant.ok && vacant.G == 0 && vacant.H == 0, 'cementite has no excess L');
+    missing_L = false;
+    try
+        calphad.data_model.find_parameter(database, 'L', 'CEMENTITE_D011', {{'FE'}, {'C', 'VA'}}, 0);
+    catch err
+        missing_L = strcmp(err.identifier, 'calphad:NotFound');
+    end
+    require(missing_L, 'no cementite L was entered');
+
+    pure = calphad.magnetic.bcc_gibbs(database, 'BCC_A2', {1, [0; 1]}, 500);
+    require(pure.ok && pure.Tc_raw == 1043 && pure.beta_raw == 2.22, 'Fe bcc magnetic end-member');
+    check_ihj('pure Fe 500 K', pure, 500, 1043, 2.22);
+    hot = calphad.magnetic.bcc_gibbs(database, 'BCC_A2', {1, [0; 1]}, 1500);
+    check_ihj('pure Fe 1500 K', hot, 1500, 1043, 2.22);
+    shared = calphad.magnetic.bcc_gibbs(database, 'BCC_A2', {1, [0.5; 0.5]}, 500);
+    require(shared.ok && shared.Tc_raw == 1043 && shared.beta_raw == 2.22, ...
+        'Fe:C and Fe:VA magnetic end-members are both 1043 and 2.22');
+    cold = calphad.magnetic.bcc_gibbs(database, 'BCC_A2', {1, [0; 1]}, 200);
+    require(~cold.ok && isnan(cold.G), 'bcc magnetic pieces start at 298.15 K');
+end
+
+function check_fe_cr_ni_cited()
+    database = fe_cr_ni_interactions();
+    T = 1000;
+    [cr_cr, ok_cr] = calphad.gibbs.endmember_G(database, 'SIGMA', {{'FE'}, {'CR'}, {'CR'}}, T);
+    [cr_fe, ok_fe] = calphad.gibbs.endmember_G(database, 'SIGMA', {{'FE'}, {'CR'}, {'FE'}}, T);
+    [ni_cr, ok_ni] = calphad.gibbs.endmember_G(database, 'SIGMA', {{'NI'}, {'CR'}, {'CR'}}, T);
+    require(ok_cr && ok_fe && ok_ni, 'sigma formation terms');
+    check_close('sigma FE:CR:CR', cr_cr, 92300 - 95.96 * T);
+    check_close('sigma FE:CR:FE', cr_fe, 117300 - 95.96 * T);
+    check_close('sigma NI:CR:CR', ni_cr, 180000 - 170 * T);
+    missing_hillert = false;
+    try
+        calphad.data_model.find_parameter(database, 'G', 'SIGMA', {{'FE'}, {'CR'}, {'NI'}}, 0);
+    catch err
+        missing_hillert = strcmp(err.identifier, 'calphad:NotFound');
+    end
+    require(missing_hillert, 'Hillert sigma excess was not entered');
+
+    y_cr = 0.3;
+    y_fe = 0.7;
+    Tc = y_fe * 1043 + y_cr * y_fe * (1650 + 550 * (y_cr - y_fe));
+    beta = y_fe * 2.22 + y_cr * y_fe * (-0.85);
+    require(abs(Tc - 1030.4) < 1e-9 && abs(beta - 1.3755) < 1e-12, 'Cr-Fe magnetic literals');
+    out = calphad.magnetic.bcc_gibbs(database, 'BCC_A2', {[y_cr; y_fe; 0], 1}, 800);
+    require(out.ok, 'Cr-Fe magnetic sum');
+    check_close('Cr-Fe Tc', out.Tc_raw, Tc);
+    check_close('Cr-Fe beta', out.beta_raw, beta);
+    check_ihj('Cr-Fe 800 K', out, 800, Tc, beta);
+
+    flipped = calphad.magnetic.ihj_bcc(800, -Tc, -beta);
+    direct = calphad.magnetic.ihj_bcc(800, Tc, beta);
+    check_close('AFM factor -1', flipped.G, direct.G);
+end
+
+function check_ihj(label, out, T, Tc, beta)
+    [g_low, dg_low] = hand_g(1);
+    [g_high, ~] = hand_g_above(1);
+    require(abs(g_low - g_high) < 1e-12, 'g(tau) is continuous at Tc');
+    published = 1 - (0.905299383 + 0.153008346 + 0.00680037095 + 0.00153008346);
+    check_close('published g(1)', g_low, published);
+    [g, dg] = hand_g(T / Tc);
+    if T / Tc > 1
+        [g, dg] = hand_g_above(T / Tc);
+    end
+    R = calphad.data_model.R;
+    ln_term = log(beta + 1);
+    check_close([label ' G'], out.G, R * T * ln_term * g);
+    check_close([label ' dG/dT'], out.dGdT, R * ln_term * (g + (T / Tc) * dg));
+    fd = (ihj_G(T + 1e-4, Tc, beta) - ihj_G(T - 1e-4, Tc, beta)) / 2e-4;
+    check_fd([label ' dG/dT difference'], out.dGdT, fd);
+    require(abs(dg_low) > 0, 'below-Tc slope is used');
+end
+
+function value = ihj_G(T, Tc, beta)
+    point = calphad.magnetic.ihj_bcc(T, Tc, beta);
+    value = point.G;
+end
+
+function value = sgte_value(coeff, T)
+    value = coeff(1) + coeff(2) * T + coeff(3) * T * log(T) + coeff(4) * T^2 + ...
+        coeff(5) * T^3 + coeff(6) / T + coeff(7) * T^7 + coeff(8) * T^(-9);
+end
+
+function [g, dg_dtau] = hand_g(tau)
+    p = 0.4;
+    A = 518 / 1125 + (11692 / 15975) * (1 / p - 1);
+    scale = 1 / A;
+    short_range = (474 / 497) * (1 / p - 1);
+    series = 79 / (140 * p * tau) + short_range * (tau^3 / 6 + tau^9 / 135 + tau^15 / 600);
+    g = 1 - scale * series;
+    dseries = -79 / (140 * p * tau^2) + short_range * (tau^2 / 2 + tau^8 / 15 + tau^14 / 40);
+    dg_dtau = -scale * dseries;
+end
+
+function [g, dg_dtau] = hand_g_above(tau)
+    p = 0.4;
+    A = 518 / 1125 + (11692 / 15975) * (1 / p - 1);
+    scale = 1 / A;
+    series = tau^(-5) / 10 + tau^(-15) / 315 + tau^(-25) / 1500;
+    g = -scale * series;
+    dseries = -0.5 * tau^(-6) - (1 / 21) * tau^(-16) - (1 / 60) * tau^(-26);
+    dg_dtau = -scale * dseries;
 end
 
 function check_reference_partials()

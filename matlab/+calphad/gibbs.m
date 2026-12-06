@@ -19,7 +19,8 @@ classdef gibbs
 %   derivative rather than a separate Cp function. Unary and stoichiometric
 %   energies here depend only on temperature, so the composition
 %   derivative is 0. Ideal mixing, Redlich-Kister excess, and their
-%   composition derivatives are calphad.mixing.
+%   composition derivatives are calphad.mixing. The BCC Inden-Hillert-Jarl
+%   magnetic term is calphad.magnetic.
 
     methods (Static)
         function [value, ok] = eval_pieces(pieces, T, database)

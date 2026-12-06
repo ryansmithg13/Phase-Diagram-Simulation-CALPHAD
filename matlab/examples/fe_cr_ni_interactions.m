@@ -49,6 +49,30 @@ function database = fe_cr_ni_interactions()
 %   Hcp (CR,FE,NI)1(VA)0.5, only the pair present in the file:
 %     L(CR,FE:VA;0) = 10833 - 7.477 T            Lee (1992)
 %
+%   Sigma is the three-sublattice phase (FE,NI)8(CR)4(CR,FE,NI)18. The
+%   numbers stored here are only the numeric formation terms printed in
+%   the TDB. They do not include the unary lattice-stability sums that the
+%   TDB adds on the same lines (8*GFCC + 4*GBCC + 18*GBCC).
+%     G(FE:CR:CR) = 92300 - 95.96 T     tag 1987And
+%     G(FE:CR:FE) = 117300 - 95.96 T    tag 1987And
+%     G(NI:CR:CR) = 180000 - 170 T      tag 1999Mie
+%   The same two Fe-Cr numbers are printed by L. Dreval, M. Turchanin,
+%   A. Abdulov, and A. Bondar, Chem. Met. Alloys 3 (2010) 132-139, Table 2,
+%   whose prose attributes the Fe-Cr coefficients to Andersson and Sundman
+%   (1987). The table's subscripts were not readable as distinct Fe:Cr:Fe
+%   versus Fe:Cr:Cr labels; the assignment above is the NIMS constituent
+%   order, which matches 22 Cr versus 4 Cr + 18 Fe in the unary sums.
+%
+%   BCC magnetic parameters, p = 0.4 and antiferromagnetic factor -1:
+%     TC(FE:VA) = 1043, BMAGN(FE:VA) = 2.22
+%       Read from the Goehring et al. supplementary TDB, tag 79Agr
+%       (J. Agren, Metall. Trans. A 10A (1979) 1847-1852). The NIMS file
+%       prints the same two constants with no paper tag on the line.
+%     TC(CR,FE:VA;0) = 1650, TC(CR,FE:VA;1) = 550, BMAGN(CR,FE:VA;0) = -0.85
+%       tag 1987And, and the same three numbers in Dreval Table 2.
+%   A Cr-Fe magnetic sum from this file is the Fe end-member plus that
+%   interaction. It is not the full Andersson description.
+%
 %   Omitted on purpose:
 %   - Bcc and fcc Fe-Ni interactions. The TDB attributes them to
 %     unpublished work: Z. S. Xing, D. D. Gohil, A. T. Dinsdale, and
@@ -56,16 +80,21 @@ function database = fe_cr_ni_interactions()
 %     Fe-Ni solid-solution assessment was read, so those numbers are not
 %     entered. A ternary bcc or fcc energy from this database therefore
 %     does not include the Fe-Ni pair. The Cr-Fe edge (x_NI = 0) does not
-%     need it. M. Hillert and C. Qiu, Metall. Trans. A 21A (1990) 1673,
-%     is cited in the TDB header but was not retrieved; in this file it
-%     supplies sigma end-members, not the Fe-Ni solution parameters.
-%   - Sigma, the three-sublattice 8-4-18 compound-energy phase. Its
-%     parameters are end-members, not a substitutional regular solution.
-%     The file cites Andersson and Sundman (1987), Hillert and Qiu (1990),
-%     Miettinen (1999), and P. Gustafson, internal report No. 74, KTH,
-%     March 1987. The internal report was not available.
-%   - Every TC and BMAGN magnetic parameter, including the unpublished
-%     Chart Cr-Ni magnetic parameters and the Xing Fe-Ni magnetic parameters.
+%     need it.
+%   - Sigma end-members that are not a readable numeric excess.
+%     G(FE:CR:NI) and G(NI:CR:FE) are written in the NIMS file as pure
+%     lattice-stability sums tagged 1990Hil. M. Hillert and C. Qiu,
+%     Metall. Trans. A 21A (1990) 1673-1680, and the update in
+%     Metall. Trans. A 22A (1991) 2187-2198, were not obtained, so no
+%     Hillert coefficient (including a zero excess) is stored.
+%     G(NI:CR:NI) = 175400 is tagged to P. Gustafson, internal report
+%     No. 74, KTH, March 1987, which was not available.
+%   - Cr and Ni unary BCC magnetic end-members. The NIMS lines
+%     TC(CR:VA) = -311.5, BMAGN(CR:VA) = -0.008, TC(NI:VA) = 575, and
+%     BMAGN(NI:VA) = 0.85 have no paper tag, and A. T. Dinsdale,
+%     Calphad 15 (1991) 317-425, was not opened.
+%   - TC(CR,NI:VA) and BMAGN(CR,NI:VA), tagged to unpublished Chart work,
+%     and TC(FE,NI:VA) and BMAGN(FE,NI:VA), tagged 1985Xing.
 %   - Unary lattice-stability functions (GLIQCR, GBCCFE, GFCCNI, and the
 %     rest). They are not interaction coefficients.
 %   - Hcp Cr-Ni, Fe-Ni, and Cr-Fe-Ni interactions: the TDB has none.
@@ -87,6 +116,7 @@ function database = fe_cr_ni_interactions()
         dm.phase_record('BCC_A2', [1, 3], {{'CR', 'FE', 'NI'}, {'VA'}})
         dm.phase_record('FCC_A1', [1, 1], {{'CR', 'FE', 'NI'}, {'VA'}})
         dm.phase_record('HCP_A3', [1, 0.5], {{'CR', 'FE', 'NI'}, {'VA'}})
+        dm.phase_record('SIGMA', [8, 4, 18], {{'FE', 'NI'}, {'CR'}, {'CR', 'FE', 'NI'}})
         ];
     parameters = { ...
         Lpar('LIQUID', {'CR', 'FE'}, 0, [-17737, 7.996546], '1993Lee')
@@ -112,8 +142,25 @@ function database = fe_cr_ni_interactions()
         Lpar('FCC_A1', {{'CR', 'FE', 'NI'}, {'VA'}}, 1, -6500, '1999Mie')
         Lpar('FCC_A1', {{'CR', 'FE', 'NI'}, {'VA'}}, 2, 48000, '1999Mie')
         Lpar('HCP_A3', {{'CR', 'FE'}, {'VA'}}, 0, [10833, -7.477], '1992Lee')
+        series_par('TC', 'BCC_A2', {{'FE'}, {'VA'}}, 0, 1043, '79Agr')
+        series_par('BMAGN', 'BCC_A2', {{'FE'}, {'VA'}}, 0, 2.22, '79Agr')
+        series_par('TC', 'BCC_A2', {{'CR', 'FE'}, {'VA'}}, 0, 1650, '1987And')
+        series_par('TC', 'BCC_A2', {{'CR', 'FE'}, {'VA'}}, 1, 550, '1987And')
+        series_par('BMAGN', 'BCC_A2', {{'CR', 'FE'}, {'VA'}}, 0, -0.85, '1987And')
+        series_par('G', 'SIGMA', {{'FE'}, {'CR'}, {'CR'}}, 0, [92300, -95.96], '1987And')
+        series_par('G', 'SIGMA', {{'FE'}, {'CR'}, {'FE'}}, 0, [117300, -95.96], '1987And')
+        series_par('G', 'SIGMA', {{'NI'}, {'CR'}, {'CR'}}, 0, [180000, -170], '1999Mie')
         };
     database = dm.database(elements, species, [], phases, parameters);
+end
+
+function parameter = series_par(kind, phase_name, constituents, degree, coefficients, ref)
+    row = zeros(1, 8);
+    coefficients = double(coefficients(:).');
+    row(1:numel(coefficients)) = coefficients;
+    dm = calphad.data_model;
+    parameter = dm.parameter_record(kind, phase_name, constituents, degree, ...
+        dm.piece(300, 6000, row), ref);
 end
 
 function parameter = Lpar(phase_name, constituents, degree, coefficients, ref)
