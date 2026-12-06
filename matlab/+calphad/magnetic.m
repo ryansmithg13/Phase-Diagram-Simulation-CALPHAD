@@ -106,6 +106,15 @@ classdef magnetic
             out.dGdT = dGdT;
         end
 
+        function out = phase_gibbs(database, phase, site_fractions, T, p, afm_factor)
+        %PHASE_GIBBS Hillert-Jarl energy for one phase and one structure factor.
+        %   p and afm_factor are the TYPE_DEFINITION values for that phase.
+        %   BCC is p = 0.4 and afm_factor = -1. Cementite and fcc in the
+        %   Gohring file are p = 0.28 and afm_factor = -3.
+            out = calphad.magnetic.structured_gibbs( ...
+                database, phase, site_fractions, T, p, afm_factor);
+        end
+
         function out = cementite_gibbs(database, phase, site_fractions, T)
         %CEMENTITE_GIBBS Hillert-Jarl energy with p = 0.28 and AFM factor -3.
         %   Those two constants are the CEMENTITE_D011 line
