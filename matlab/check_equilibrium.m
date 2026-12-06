@@ -21,6 +21,7 @@ function check_equilibrium()
     check_ideal_multicomponent(3);
     check_ideal_multicomponent(4);
     check_fe_c_constitutions();
+    check_binary_invariants();
     fprintf('equilibrium checks passed\n');
 end
 
@@ -194,6 +195,87 @@ function database = solution_database(symbols, L)
         parameters = [parameters, calphad.mixing.L_parameter('LIQUID', symbols, 0, L, 'check', 200, 5000)];
     end
     database = dm.database(elements, species, [], phase, parameters);
+end
+
+function check_binary_invariants()
+    R = calphad.data_model.R;
+    T_eutectic = 10000 / (10 + R * log(2));
+    found = calphad.equilibrium.binary_invariants( ...
+        ideal_eutectic_database(), 'B', 400:25:900, {'SOLID_A', 'SOLID_B', 'LIQUID'}, ...
+        calphad.data_model.solver_options('grid_n', 41));
+    require(numel(found) == 1, 'ideal liquid has one three-phase isotherm');
+    require(strcmp(found.kind, 'eutectic'), 'ideal liquid isotherm is a eutectic');
+    require(strcmp(found.name, 'eutectic SOLID_A + LIQUID + SOLID_B'), 'eutectic name lists the three phases');
+    check_close('ideal eutectic T', found.T, T_eutectic, 1);
+    check_close('ideal eutectic x_B left', found.x(1), 0, 1e-6);
+    check_close('ideal eutectic x_B mid', found.x(2), 0.5, 0.02);
+    check_close('ideal eutectic x_B right', found.x(3), 1, 1e-6);
+    fprintf('ideal eutectic %.6g K (analytic %.6g K)\n', found.T, T_eutectic);
+
+    found = calphad.equilibrium.binary_invariants( ...
+        compound_database('GAMMA', [10000, -16, 0, 0, 0, 0, 0, 0]), 'B', 400:25:900, ...
+        {'ALPHA', 'BETA', 'GAMMA'}, calphad.data_model.solver_options('grid_n', 5));
+    require(numel(found) == 1 && strcmp(found.kind, 'eutectoid'), 'compound above the chord on heating is a eutectoid');
+    require(strcmp(found.name, 'eutectoid ALPHA + BETA + GAMMA'), 'eutectoid name lists the three phases');
+    check_close('eutectoid T', found.T, 625, 1);
+    check_close('eutectoid x', found.x(2), 0.5, 1e-6);
+
+    found = calphad.equilibrium.binary_invariants( ...
+        compound_database('LIQUID', [-10000, 16, 0, 0, 0, 0, 0, 0]), 'B', 400:25:900, ...
+        {'ALPHA', 'BETA', 'LIQUID'}, calphad.data_model.solver_options('grid_n', 5));
+    require(numel(found) == 1 && strcmp(found.kind, 'peritectic'), 'middle solid stable on cooling with liquid is a peritectic');
+    require(strcmp(found.name, 'peritectic ALPHA + BETA + LIQUID'), 'peritectic name lists the three phases');
+    check_close('peritectic T', found.T, 625, 1);
+
+    found = calphad.equilibrium.binary_invariants( ...
+        compound_database('GAMMA', [-10000, 16, 0, 0, 0, 0, 0, 0]), 'B', 400:25:900, ...
+        {'ALPHA', 'BETA', 'GAMMA'}, calphad.data_model.solver_options('grid_n', 5));
+    require(numel(found) == 1 && strcmp(found.kind, 'peritectoid'), 'middle solid stable on cooling is a peritectoid');
+    require(strcmp(found.name, 'peritectoid ALPHA + BETA + GAMMA'), 'peritectoid name lists the three phases');
+    check_close('peritectoid T', found.T, 625, 1);
+end
+
+function database = ideal_eutectic_database()
+    dm = calphad.data_model;
+    elements = [ ...
+        dm.element_record('A', 1, 0, 0, 'SOLID_A')
+        dm.element_record('B', 1, 0, 0, 'SOLID_B')];
+    species = [ ...
+        dm.species_record('A', struct('A', 1))
+        dm.species_record('B', struct('B', 1))];
+    phases = [ ...
+        dm.phase_record('SOLID_A', 1, {'A'})
+        dm.phase_record('SOLID_B', 1, {'B'})
+        dm.phase_record('LIQUID', 1, {'A', 'B'})];
+    zero = dm.piece(200, 2000, [0, 0, 0, 0, 0, 0, 0, 0]);
+    melt = dm.piece(200, 2000, [10000, -10, 0, 0, 0, 0, 0, 0]);
+    parameters = [ ...
+        dm.parameter_record('G', 'SOLID_A', {'A'}, 0, zero, 'check')
+        dm.parameter_record('G', 'SOLID_B', {'B'}, 0, zero, 'check')
+        dm.parameter_record('G', 'LIQUID', {'A'}, 0, melt, 'check')
+        dm.parameter_record('G', 'LIQUID', {'B'}, 0, melt, 'check')];
+    database = dm.database(elements, species, [], phases, parameters);
+end
+
+function database = compound_database(right_name, beta_coeff)
+    dm = calphad.data_model;
+    elements = [ ...
+        dm.element_record('A', 1, 0, 0, 'ALPHA')
+        dm.element_record('B', 1, 0, 0, right_name)];
+    species = [ ...
+        dm.species_record('A', struct('A', 1))
+        dm.species_record('B', struct('B', 1))];
+    phases = [ ...
+        dm.phase_record('ALPHA', 1, {'A'})
+        dm.phase_record('BETA', [1, 1], {{'A'}, {'B'}})
+        dm.phase_record(right_name, 1, {'B'})];
+    span = dm.piece(200, 2000, [0, 0, 0, 0, 0, 0, 0, 0]);
+    formed = dm.piece(200, 2000, beta_coeff);
+    parameters = [ ...
+        dm.parameter_record('G', 'ALPHA', {'A'}, 0, span, 'check')
+        dm.parameter_record('G', 'BETA', {{'A'}, {'B'}}, 0, formed, 'check')
+        dm.parameter_record('G', right_name, {'B'}, 0, span, 'check')];
+    database = dm.database(elements, species, [], phases, parameters);
 end
 
 function root = binodal_root(L, R, T)

@@ -212,6 +212,44 @@ classdef equilibrium
                 end
             end
         end
+
+        function found = binary_invariants(database, x_symbol, T_values, phase_names, options)
+        %BINARY_INVARIANTS Eutectic, eutectoid, peritectic, and peritectoid isotherms.
+        %   A binary three-phase equilibrium is one temperature: two tie-lines
+        %   that share a phase meet the tie-line between the outer phases.
+        %   The shared phase is the middle composition. Liquid stable above
+        %   the isotherm is a eutectic. A solid stable above it is a
+        %   eutectoid. A solid stable below it is a peritectic when one
+        %   outer phase is liquid and a peritectoid when all three are
+        %   solids. found(k).name is that kind and the three phase names in
+        %   composition order. found(k).T is where the middle phase crosses
+        %   the common tangent. found(k).x holds the three atom fractions.
+            if nargin < 5 || isempty(options)
+                options = calphad.data_model.solver_options();
+            end
+            if nargin < 4 || isempty(phase_names)
+                phase_names = {database.phases.name};
+            end
+            T_values = sort(unique(double(T_values(:))).');
+            found = calphad.equilibrium.empty_invariants();
+            if numel(T_values) < 2
+                return
+            end
+            x_symbol = upper(strtrim(char(x_symbol)));
+            n = numel(T_values);
+            ties = cell(1, n);
+            for k = 1:n
+                ties{k} = calphad.equilibrium.hull_ties( ...
+                    database, x_symbol, T_values(k), phase_names, options);
+            end
+            items = {};
+            for k = 1:n - 1
+                items = [items, calphad.equilibrium.search_bracket( ... %#ok<AGROW>
+                    database, x_symbol, phase_names, options, ...
+                    T_values(k), T_values(k + 1), ties{k}, ties{k + 1}, 0)];
+            end
+            found = calphad.equilibrium.pack_invariants(items);
+        end
     end
 
     methods (Static, Access = private)
@@ -1368,6 +1406,425 @@ classdef equilibrium
             if ~ok
                 value = inf;
             end
+        end
+
+        function found = empty_invariants()
+            found = struct('T', {}, 'kind', {}, 'name', {}, 'phases', {}, 'x', {}, 'gap', {});
+        end
+
+        function ties = empty_ties()
+            ties = struct('T', {}, 'x_left', {}, 'x_right', {}, 'G_left', {}, 'G_right', {}, ...
+                'phase_left', {}, 'phase_right', {});
+        end
+
+        function ties = hull_ties(database, x_symbol, T, phase_names, options)
+            samples = calphad.equilibrium.collect_binary( ...
+                database, phase_names, x_symbol, T, options.grid_n);
+            ties = calphad.equilibrium.ties_from_samples(samples, T);
+        end
+
+        function ties = ties_from_samples(samples, T)
+            ties = calphad.equilibrium.empty_ties();
+            if isempty(samples)
+                return
+            end
+            hull = calphad.equilibrium.binary_lower_hull( ...
+                [samples.x], [samples.G], {samples.phase});
+            for edge = 1:numel(hull.tie)
+                if ~hull.tie(edge)
+                    continue
+                end
+                ties(end + 1) = struct( ... %#ok<AGROW>
+                    'T', T, ...
+                    'x_left', hull.x(edge), ...
+                    'x_right', hull.x(edge + 1), ...
+                    'G_left', hull.G(edge), ...
+                    'G_right', hull.G(edge + 1), ...
+                    'phase_left', hull.label{edge}, ...
+                    'phase_right', hull.label{edge + 1});
+            end
+        end
+
+        function keys = tie_keys(ties)
+            keys = {};
+            for k = 1:numel(ties)
+                keys{end + 1} = [ties(k).phase_left, '|', ties(k).phase_right]; %#ok<AGROW>
+            end
+            if ~isempty(keys)
+                keys = unique(keys);
+            end
+        end
+
+        function spec = classify_tie_change(ties_lo, ties_hi)
+        %CLASSIFY_TIE_CHANGE One tie-line exchanged for the two that meet it.
+            spec = [];
+            only_lo = setdiff(calphad.equilibrium.tie_keys(ties_lo), calphad.equilibrium.tie_keys(ties_hi));
+            only_hi = setdiff(calphad.equilibrium.tie_keys(ties_hi), calphad.equilibrium.tie_keys(ties_lo));
+            if numel(only_hi) == 2 && numel(only_lo) == 1
+                joined = calphad.equilibrium.join_ties(only_hi);
+                if isempty(joined) || ~strcmp(joined.outer, only_lo{1})
+                    return
+                end
+                spec = joined;
+                spec.mid_stable_above = true;
+            elseif numel(only_lo) == 2 && numel(only_hi) == 1
+                joined = calphad.equilibrium.join_ties(only_lo);
+                if isempty(joined) || ~strcmp(joined.outer, only_hi{1})
+                    return
+                end
+                spec = joined;
+                spec.mid_stable_above = false;
+            end
+        end
+
+        function joined = join_ties(keys)
+            joined = [];
+            if numel(keys) ~= 2
+                return
+            end
+            ends = cell(2, 2);
+            for k = 1:2
+                parts = strsplit(keys{k}, '|');
+                if numel(parts) ~= 2
+                    return
+                end
+                ends{k, 1} = parts{1};
+                ends{k, 2} = parts{2};
+            end
+            if strcmp(ends{1, 2}, ends{2, 1})
+                left = ends{1, 1};
+                mid = ends{1, 2};
+                right = ends{2, 2};
+            elseif strcmp(ends{2, 2}, ends{1, 1})
+                left = ends{2, 1};
+                mid = ends{2, 2};
+                right = ends{1, 2};
+            else
+                return
+            end
+            joined.left = left;
+            joined.mid = mid;
+            joined.right = right;
+            joined.outer = [left, '|', right];
+        end
+
+        function kind = invariant_kind(spec)
+            kind = '';
+            mid_liquid = strcmp(spec.mid, 'LIQUID');
+            outer_liquid = strcmp(spec.left, 'LIQUID') || strcmp(spec.right, 'LIQUID');
+            if spec.mid_stable_above && mid_liquid && ~outer_liquid
+                kind = 'eutectic';
+            elseif spec.mid_stable_above && ~mid_liquid
+                kind = 'eutectoid';
+            elseif ~spec.mid_stable_above && ~mid_liquid && outer_liquid
+                kind = 'peritectic';
+            elseif ~spec.mid_stable_above && ~mid_liquid && ~outer_liquid
+                kind = 'peritectoid';
+            end
+        end
+
+        function items = search_bracket(database, x_symbol, phase_names, options, T_lo, T_hi, ties_lo, ties_hi, depth)
+            items = {};
+            if T_hi <= T_lo
+                return
+            end
+            spec = calphad.equilibrium.classify_tie_change(ties_lo, ties_hi);
+            if ~isempty(spec)
+                item = calphad.equilibrium.finish_invariant( ...
+                    database, x_symbol, phase_names, options, T_lo, T_hi, spec);
+                if ~isempty(item)
+                    items = {item};
+                end
+                return
+            end
+            if depth >= 6 || T_hi - T_lo <= 1
+                return
+            end
+            if isequal(sort(calphad.equilibrium.tie_keys(ties_lo)), sort(calphad.equilibrium.tie_keys(ties_hi)))
+                return
+            end
+            T_mid = 0.5 * (T_lo + T_hi);
+            ties_mid = calphad.equilibrium.hull_ties(database, x_symbol, T_mid, phase_names, options);
+            items = [ ...
+                calphad.equilibrium.search_bracket(database, x_symbol, phase_names, options, T_lo, T_mid, ties_lo, ties_mid, depth + 1), ...
+                calphad.equilibrium.search_bracket(database, x_symbol, phase_names, options, T_mid, T_hi, ties_mid, ties_hi, depth + 1)];
+        end
+
+        function item = finish_invariant(database, x_symbol, phase_names, options, T_lo, T_hi, spec)
+            item = [];
+            kind = calphad.equilibrium.invariant_kind(spec);
+            if isempty(kind)
+                return
+            end
+            [gap_lo, ~] = calphad.equilibrium.tangent_gap( ...
+                database, x_symbol, T_lo, phase_names, options, spec.left, spec.mid, spec.right);
+            [gap_hi, ~] = calphad.equilibrium.tangent_gap( ...
+                database, x_symbol, T_hi, phase_names, options, spec.left, spec.mid, spec.right);
+            if ~isfinite(gap_lo) || ~isfinite(gap_hi)
+                return
+            end
+            if abs(gap_lo) <= 1e-4
+                T_star = T_lo;
+            elseif abs(gap_hi) <= 1e-4
+                T_star = T_hi;
+            elseif gap_lo * gap_hi > 0
+                return
+            else
+                while T_hi - T_lo > 0.25
+                    T_mid = 0.5 * (T_lo + T_hi);
+                    [gap_mid, ~] = calphad.equilibrium.tangent_gap( ...
+                        database, x_symbol, T_mid, phase_names, options, spec.left, spec.mid, spec.right);
+                    if ~isfinite(gap_mid)
+                        break
+                    end
+                    if abs(gap_mid) <= 1e-4 || gap_mid * gap_lo <= 0
+                        T_hi = T_mid;
+                        gap_hi = gap_mid;
+                    else
+                        T_lo = T_mid;
+                        gap_lo = gap_mid;
+                    end
+                end
+                T_star = 0.5 * (T_lo + T_hi);
+            end
+            [xs, gap] = calphad.equilibrium.invariant_point( ...
+                database, x_symbol, T_star, phase_names, options, spec.left, spec.mid, spec.right);
+            if any(~isfinite(xs)) || ~(xs(1) < xs(2) && xs(2) < xs(3)) || ~isfinite(gap) || abs(gap) > 2000
+                return
+            end
+            item.T = T_star;
+            item.kind = kind;
+            item.phases = {spec.left, spec.mid, spec.right};
+            item.name = sprintf('%s %s + %s + %s', kind, spec.left, spec.mid, spec.right);
+            item.x = xs;
+            item.gap = gap;
+        end
+
+        function [gap, xs] = tangent_gap(database, x_symbol, T, phase_names, options, left, mid, right)
+            samples = calphad.equilibrium.collect_binary( ...
+                database, phase_names, x_symbol, T, options.grid_n);
+            ties = calphad.equilibrium.ties_from_samples(samples, T);
+            [x1, G1, x3, G3, have] = calphad.equilibrium.outer_chord(ties, left, mid, right);
+            xs = [NaN, NaN, NaN];
+            gap = NaN;
+            if ~have
+                return
+            end
+            [gap, x2] = calphad.equilibrium.deepest_mid(samples, mid, x1, G1, x3, G3);
+            if isfinite(gap) && isfinite(x2)
+                xs = [x1, x2, x3];
+            end
+        end
+
+        function [x1, G1, x3, G3, have] = outer_chord(ties, left, mid, right)
+            x1 = NaN;
+            G1 = NaN;
+            x3 = NaN;
+            G3 = NaN;
+            have = false;
+            left_mid = calphad.equilibrium.find_tie(ties, left, mid);
+            mid_right = calphad.equilibrium.find_tie(ties, mid, right);
+            if ~isempty(left_mid) && ~isempty(mid_right)
+                x1 = left_mid.x_left;
+                G1 = left_mid.G_left;
+                x3 = mid_right.x_right;
+                G3 = mid_right.G_right;
+                have = x3 > x1;
+                return
+            end
+            outer = calphad.equilibrium.find_tie(ties, left, right);
+            if ~isempty(outer)
+                x1 = outer.x_left;
+                G1 = outer.G_left;
+                x3 = outer.x_right;
+                G3 = outer.G_right;
+                have = x3 > x1;
+            end
+        end
+
+        function tie = find_tie(ties, left, right)
+            tie = [];
+            for k = 1:numel(ties)
+                if strcmp(ties(k).phase_left, left) && strcmp(ties(k).phase_right, right)
+                    tie = ties(k);
+                    return
+                end
+            end
+        end
+
+        function [gap, x_mid] = deepest_mid(samples, mid, x1, G1, x3, G3)
+            gap = NaN;
+            x_mid = NaN;
+            span = x3 - x1;
+            if ~(span > 0)
+                return
+            end
+            slope = (G3 - G1) / span;
+            best = inf;
+            for k = 1:numel(samples)
+                if ~strcmp(samples(k).phase, mid)
+                    continue
+                end
+                if samples(k).x <= x1 + 1e-10 || samples(k).x >= x3 - 1e-10
+                    continue
+                end
+                residual = samples(k).G - (G1 + slope * (samples(k).x - x1));
+                if residual < best
+                    best = residual;
+                    x_mid = samples(k).x;
+                end
+            end
+            if isfinite(best)
+                gap = best;
+            end
+        end
+
+        function [xs, gap] = invariant_point(database, x_symbol, T, phase_names, options, left, mid, right)
+            samples = calphad.equilibrium.collect_binary( ...
+                database, phase_names, x_symbol, T, options.grid_n);
+            ties = calphad.equilibrium.ties_from_samples(samples, T);
+            [x1, G1, x3, G3, have] = calphad.equilibrium.outer_chord(ties, left, mid, right);
+            xs = [NaN, NaN, NaN];
+            gap = NaN;
+            if ~have
+                return
+            end
+            [~, x2] = calphad.equilibrium.deepest_mid(samples, mid, x1, G1, x3, G3);
+            if ~isfinite(x2)
+                return
+            end
+            symbols = {database.elements.symbol};
+            left_mid = calphad.equilibrium.find_tie(ties, left, mid);
+            mid_right = calphad.equilibrium.find_tie(ties, mid, right);
+            outer = calphad.equilibrium.find_tie(ties, left, right);
+            if ~isempty(outer)
+                [x1, G1, x3, G3] = calphad.equilibrium.refine_outer( ...
+                    database, samples, symbols, x_symbol, T, options, left, right, x1, x3);
+            elseif ~isempty(left_mid) && ~isempty(mid_right)
+                [x1, G1, ~, ~] = calphad.equilibrium.refine_outer( ...
+                    database, samples, symbols, x_symbol, T, options, left, mid, x1, left_mid.x_right);
+                [~, ~, x3, G3] = calphad.equilibrium.refine_outer( ...
+                    database, samples, symbols, x_symbol, T, options, mid, right, mid_right.x_left, x3);
+            end
+            if ~(x3 > x1) || ~isfinite(G1) || ~isfinite(G3)
+                return
+            end
+            slope = (G3 - G1) / (x3 - x1);
+            x2 = calphad.equilibrium.match_slope( ...
+                database, mid, symbols, x_symbol, x2, x1, x3, slope, T);
+            G2 = calphad.equilibrium.phase_energy_at(database, mid, symbols, x_symbol, x2, T);
+            if ~isfinite(G2)
+                return
+            end
+            xs = [x1, x2, x3];
+            gap = G2 - (G1 + slope * (x2 - x1));
+        end
+
+        function [x_left, G_left, x_right, G_right] = refine_outer( ...
+                database, samples, symbols, x_symbol, T, options, left, right, x_left, x_right)
+            G_left = NaN;
+            G_right = NaN;
+            left_y = calphad.equilibrium.nearest_y(samples, left, x_left);
+            right_y = calphad.equilibrium.nearest_y(samples, right, x_right);
+            if isempty(left_y) || isempty(right_y)
+                return
+            end
+            [x_left, left_y, x_right, right_y] = calphad.equilibrium.refine_tie( ...
+                database, left, left_y, right, right_y, symbols, x_symbol, T, options);
+            left_point = calphad.equilibrium.constitution_energy(database, left, left_y, T);
+            right_point = calphad.equilibrium.constitution_energy(database, right, right_y, T);
+            if left_point.ok
+                G_left = left_point.G_atom;
+            end
+            if right_point.ok
+                G_right = right_point.G_atom;
+            end
+        end
+
+        function x_mid = match_slope(database, phase_name, symbols, x_symbol, x_mid, x_lo, x_hi, slope_target, T)
+            phase = calphad.data_model.find_phase(database, phase_name);
+            if ~calphad.equilibrium.binary_movable(phase) || ~(x_hi > x_lo)
+                return
+            end
+            for iter = 1:12 %#ok<NASGU>
+                [slope, ~] = calphad.equilibrium.slope_at( ...
+                    database, phase, symbols, x_symbol, x_mid, T);
+                if ~isfinite(slope)
+                    return
+                end
+                residual = slope - slope_target;
+                if abs(residual) < 1e-2
+                    return
+                end
+                step = 1e-4;
+                x_plus = min(x_hi - 1e-8, x_mid + step);
+                if x_plus <= x_mid
+                    return
+                end
+                [slope_plus, ~] = calphad.equilibrium.slope_at( ...
+                    database, phase, symbols, x_symbol, x_plus, T);
+                if ~isfinite(slope_plus)
+                    return
+                end
+                derivative = (slope_plus - slope) / (x_plus - x_mid);
+                if ~isfinite(derivative) || abs(derivative) < 1e-6
+                    return
+                end
+                x_mid = min(x_hi - 1e-8, max(x_lo + 1e-8, x_mid - residual / derivative));
+            end
+        end
+
+        function G = phase_energy_at(database, phase_name, symbols, x_symbol, x, T)
+            G = NaN;
+            phase = calphad.data_model.find_phase(database, phase_name);
+            y = calphad.equilibrium.x_value_to_y(phase, symbols, x_symbol, x);
+            if isempty(y)
+                return
+            end
+            point = calphad.equilibrium.constitution_energy(database, phase, y, T);
+            if point.ok
+                slot = find(strcmp(point.elements, x_symbol), 1);
+                if ~isempty(slot) && abs(point.x(slot) - x) <= 1e-4
+                    G = point.G_atom;
+                elseif ~calphad.equilibrium.binary_movable(phase)
+                    G = point.G_atom;
+                end
+            end
+        end
+
+        function found = pack_invariants(items)
+            found = calphad.equilibrium.empty_invariants();
+            if isempty(items)
+                return
+            end
+            kept = {};
+            for k = 1:numel(items)
+                item = items{k};
+                duplicate = false;
+                for j = 1:numel(kept)
+                    if strcmp(kept{j}.kind, item.kind) && abs(kept{j}.T - item.T) < 2 ...
+                            && isequal(kept{j}.phases, item.phases)
+                        duplicate = true;
+                        if abs(item.gap) < abs(kept{j}.gap)
+                            kept{j} = item;
+                        end
+                        break
+                    end
+                end
+                if ~duplicate
+                    kept{end + 1} = item; %#ok<AGROW>
+                end
+            end
+            if isempty(kept)
+                return
+            end
+            temperatures = zeros(1, numel(kept));
+            for k = 1:numel(kept)
+                temperatures(k) = kept{k}.T;
+            end
+            [~, order] = sort(temperatures);
+            kept = kept(order);
+            found = [kept{:}];
         end
     end
 end
