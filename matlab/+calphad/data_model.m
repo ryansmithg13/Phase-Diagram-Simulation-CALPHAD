@@ -69,7 +69,13 @@ classdef data_model
         function parameter = parameter_record(kind, phase_name, constituents, degree, pieces, ref)
         %PARAMETER_RECORD A G or L parameter and its temperature pieces.
         %   kind is 'G' or 'L'. A G parameter has degree 0 and one
-        %   constituent on each sublattice. ref is an optional source tag.
+        %   constituent on each sublattice. An L parameter with two
+        %   constituents on one sublattice is one Redlich-Kister power,
+        %   and degree is that power. An L parameter with three
+        %   constituents on one sublattice is one ternary interaction:
+        %   degree 0, 1, or 2 selects which constituent's Muggianu
+        %   fraction multiplies it. A lone degree 0 is the symmetric
+        %   product of the three site fractions. ref is a source tag.
             if nargin < 6
                 ref = '';
             end
