@@ -67,15 +67,22 @@ classdef data_model
         end
 
         function parameter = parameter_record(kind, phase_name, constituents, degree, pieces, ref)
-        %PARAMETER_RECORD A G or L parameter and its temperature pieces.
-        %   kind is 'G' or 'L'. A G parameter has degree 0 and one
-        %   constituent on each sublattice. ref is an optional source tag.
+        %PARAMETER_RECORD A G, L, TC, or BMAGN parameter and its temperature pieces.
+        %   kind is 'G', 'L', 'TC', or 'BMAGN'. A G parameter has degree 0
+        %   and one constituent on each sublattice. L, TC, and BMAGN share
+        %   the composition polynomial. Two constituents on one sublattice
+        %   are one Redlich-Kister power, and degree is that power. Three
+        %   constituents on one sublattice are one ternary interaction:
+        %   degree 0, 1, or 2 selects which constituent's Muggianu fraction
+        %   multiplies it. A lone degree 0 is the symmetric product of the
+        %   three site fractions. One constituent on every sublattice and
+        %   degree 0 is an end-member. ref is a source tag.
             if nargin < 6
                 ref = '';
             end
             kind = calphad.data_model.normalize_name(kind);
-            if ~strcmp(kind, 'G') && ~strcmp(kind, 'L')
-                error('calphad:InvalidRecord', 'Parameter kind must be G or L.');
+            if ~strcmp(kind, 'G') && ~strcmp(kind, 'L') && ~strcmp(kind, 'TC') && ~strcmp(kind, 'BMAGN')
+                error('calphad:InvalidRecord', 'Parameter kind must be G, L, TC, or BMAGN.');
             end
             constituents = calphad.data_model.constituent_array(constituents);
             if strcmp(kind, 'G')

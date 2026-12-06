@@ -18,8 +18,9 @@ classdef gibbs
 %   at constant pressure is Cp = -T*d2G/dT2; this module returns the
 %   derivative rather than a separate Cp function. Unary and stoichiometric
 %   energies here depend only on temperature, so the composition
-%   derivative is 0. Ideal mixing, excess models, and their composition
-%   derivatives are a later step.
+%   derivative is 0. Ideal mixing, Redlich-Kister excess, and their
+%   composition derivatives are calphad.mixing. The BCC Inden-Hillert-Jarl
+%   magnetic term is calphad.magnetic.
 
     methods (Static)
         function [value, ok] = eval_pieces(pieces, T, database)
