@@ -135,11 +135,14 @@ classdef diffusion
                 'No readable source gave Fe in fcc, C in cementite or liquid, or impurity diffusivities of Ag, Cu, Au, Cr, Ni, or Mo in iron.'};
         end
 
-        function result = fe_c_segregation(database, T, x_alloy, length_m, n_alpha, n_gamma, t_final)
+        function result = fe_c_segregation(database, T, x_alloy, length_m, n_alpha, n_gamma, t_final, snapshot_times)
         %FE_C_SEGREGATION Carbon diffusion with a moving alpha-gamma interface.
         %   The bar is ferrite on the left and austenite on the right.
         %   Interface compositions are the assessed tie-line at T. The
         %   initial austenite is uniform at x_alloy, inside the two-phase field.
+        %   snapshot_times, in seconds, are states stored on result.frames.
+        %   A zero time is the initial step. Positive times are hit exactly
+        %   by shortening the step that would pass them.
             if nargin < 2 || isempty(T)
                 T = 1050;
             end
@@ -161,6 +164,10 @@ classdef diffusion
             if nargin < 1 || isempty(database)
                 database = fe_c_assessed();
             end
+            if nargin < 8 || isempty(snapshot_times)
+                snapshot_times = [];
+            end
+            snapshot_times = sort(double(snapshot_times(:).'));
             tie = calphad.diffusion.alpha_gamma_tie(database, T, x_alloy);
             u_alpha = calphad.diffusion.x_to_u(tie.x_alpha);
             u_gamma = calphad.diffusion.x_to_u(tie.x_gamma);
@@ -173,6 +180,12 @@ classdef diffusion
             tables.gamma = calphad.diffusion.diffusivity_table(database, 'FCC_A1', T, max(u_gamma * 1.5, u_alloy * 2));
             u_initial_step = calphad.diffusion.step_profile(s, length_m, n_alpha, n_gamma, u_alpha, u_alloy);
             carbon0 = calphad.diffusion.carbon_inventory(s, length_m, u_a, u_g);
+            frames = calphad.diffusion.empty_frames();
+            if any(abs(snapshot_times) <= 1e-12)
+                frames(end + 1) = calphad.diffusion.pack_frame( ...
+                    0, s, length_m, u_alpha * ones(n_alpha, 1), u_alloy * ones(n_gamma, 1));
+            end
+            pending = snapshot_times(snapshot_times > 1e-12 & snapshot_times < t_final - 1e-9);
             t = 0;
             max_cfl = 0;
             max_explicit_ratio = 0;
@@ -185,6 +198,9 @@ classdef diffusion
                 v = (J_g - J_a) / (u_gamma - u_alpha);
                 explicit_dt = 0.5 * min(h_a, h_g)^2 / max([D_a_face, D_g_face, 1e-30]);
                 dt = t_final - t;
+                if ~isempty(pending)
+                    dt = min(dt, pending(1) - t);
+                end
                 if abs(v) > 0
                     dt = min(dt, 0.2 * min(h_a, h_g) / abs(v));
                 end
@@ -199,6 +215,10 @@ classdef diffusion
                 s = min(length_m * 0.98, max(length_m * 0.02, s + v * dt));
                 t = t + dt;
                 steps = steps + 1;
+                while ~isempty(pending) && t >= pending(1) - 1e-9
+                    frames(end + 1) = calphad.diffusion.pack_frame(t, s, length_m, u_a, u_g); %#ok<AGROW>
+                    pending = pending(2:end);
+                end
                 if s <= length_m * 0.021 || s >= length_m * 0.979
                     break
                 end
@@ -220,6 +240,10 @@ classdef diffusion
             result.x_final = calphad.diffusion.u_to_x([u_a; u_g]);
             result.z_initial = u_initial_step.z;
             result.x_initial = calphad.diffusion.u_to_x(u_initial_step.u);
+            if any(abs(snapshot_times - t_final) <= 1e-6) || isempty(snapshot_times)
+                frames(end + 1) = calphad.diffusion.pack_frame(t, s, length_m, u_a, u_g); %#ok<AGROW>
+            end
+            result.frames = frames;
             result.carbon_initial = carbon0;
             result.carbon_final = calphad.diffusion.carbon_inventory(s, length_m, u_a, u_g);
             result.phase_edge = n_alpha;
@@ -631,6 +655,17 @@ classdef diffusion
             for i = n - 1:-1:1
                 u(i) = d(i) - c(i) * u(i + 1);
             end
+        end
+
+        function frames = empty_frames()
+            frames = struct('t', {}, 's', {}, 'z', {}, 'x', {});
+        end
+
+        function frame = pack_frame(t, s, length_m, u_a, u_g)
+            frame.t = t;
+            frame.s = s;
+            frame.z = [linspace(0, s, numel(u_a)).'; linspace(s, length_m, numel(u_g)).'];
+            frame.x = calphad.diffusion.u_to_x([u_a(:); u_g(:)]);
         end
 
         function profile = step_profile(s, length_m, n_alpha, n_gamma, u_alpha, u_alloy)
