@@ -15,6 +15,7 @@ from cooling import PHASE_NAMES, Microstructure, cool, schedules  # noqa: E402
 from driving import (  # noqa: E402
     ENERGY_NOTE,
     YIELD_OMISSION,
+    yield_note_for,
     carbon_potential,
     diffusion_driving_force,
     energy_driving_force,
@@ -23,7 +24,7 @@ from driving import (  # noqa: E402
 from fields import euler_bunge, nye_tensor, orientation_matrices  # noqa: E402
 from grains import mean_lineal_intercept, voronoi_and_relax  # noqa: E402
 from render import comparison, panel, render_view, stacked_bars  # noqa: E402
-from thermo import load_thermo  # noqa: E402
+from thermo import load_thermo, weight_percent_carbon  # noqa: E402
 
 ROOT = HERE.parents[1]
 THERMO = ROOT / "matlab" / "examples" / "stk_thermo_fe04c.csv"
@@ -106,7 +107,7 @@ def _phase_carbon(micro: Microstructure, phase_id: int) -> float:
     return float(np.mean(micro.x_carbon[mask]))
 
 
-def _save(name: str, micro: Microstructure, table, grid, hold: float) -> None:
+def _save(name: str, micro: Microstructure, table, grid, hold: float, tag: str | None = None, yield_note: str | None = None) -> None:
     spacing = micro.length_m / micro.phase.shape[0]
     matrices = orientation_matrices(micro).astype(np.float32)
     euler = euler_bunge(matrices)
@@ -114,8 +115,9 @@ def _save(name: str, micro: Microstructure, table, grid, hold: float) -> None:
     energy = energy_driving_force(grid, micro.formed_at, micro.x_carbon)
     mu = carbon_potential(grid, micro.phase, FINAL_K, micro.x_carbon)
     diffusion = diffusion_driving_force(mu, spacing)
+    note = YIELD_OMISSION if yield_note is None else yield_note
     np.savez_compressed(
-        OUT / f"rve_{name}.npz",
+        OUT / (f"rve_{tag}_{name}.npz" if tag else f"rve_{name}.npz"),
         phase=micro.phase,
         parent_austenite=micro.parent,
         packet=micro.packet,
@@ -135,12 +137,13 @@ def _save(name: str, micro: Microstructure, table, grid, hold: float) -> None:
         spacing_m=np.float64(spacing),
         final_temperature_K=np.float64(FINAL_K),
         oil_hold_K=np.float64(hold),
+        weight_percent_C=np.float64(weight_percent_carbon(float(table.x_alloy))),
         energy_driving_force_note=np.array(ENERGY_NOTE),
-        yield_strength_omitted=np.array(YIELD_OMISSION),
+        yield_strength_omitted=np.array(note),
     )
 
 
-def _write_gif(frames) -> None:
+def _write_gif(frames, caption: str = "Fe-0.40C slow cool", filename: str = "slow_cool.gif") -> None:
     from PIL import ImageDraw
 
     images = []
@@ -151,11 +154,11 @@ def _write_gif(frames) -> None:
         draw.rectangle((0, 0, view.width, 22), fill=(18, 18, 20))
         draw.text(
             (8, 4),
-            f"Fe-0.40C slow cool   {temperature:.0f} K   t = {elapsed:.0f} s",
+            f"{caption}   {temperature:.0f} K   t = {elapsed:.0f} s",
             fill=(240, 240, 240),
         )
         images.append(view)
-    path = OUT / "slow_cool.gif"
+    path = OUT / filename
     images[0].save(
         path,
         save_all=True,
@@ -167,13 +170,15 @@ def _write_gif(frames) -> None:
           ", ".join(f"{frame[3]:.0f}" for frame in frames))
 
 
-def _write_summary(results: dict, hold: float) -> None:
+def _write_summary(results: dict, hold: float, title: str = "Fe-0.40C", tag: str | None = None, yield_note: str | None = None) -> None:
     order = ("slow", "medium", "fast", "oil_quench_hold")
     items = [
         (results[name].phase, results[name].parent, TITLES[name])
         for name in order
     ]
-    comparison(items).save(OUT / "comparison_microstructures.png")
+    comparison(items, f"{title} final microstructures").save(
+        OUT / (f"comparison_{tag}.png" if tag else "comparison_microstructures.png")
+    )
     fraction_rows = []
     for name in order:
         counts = {
@@ -187,11 +192,13 @@ def _write_summary(results: dict, hold: float) -> None:
         "fast 500 K/s",
         f"oil hold {hold:.0f} K",
     ]
-    stacked_bars(fraction_rows, labels).save(OUT / "phase_fractions.png")
+    stacked_bars(fraction_rows, labels, f"{title} phase fractions versus cooling path").save(
+        OUT / (f"phase_fractions_{tag}.png" if tag else "phase_fractions.png")
+    )
     manifest = {
         "purpose": "Voxel fields for a later level-set mechanical homogenization.",
-        "alloy": "Fe-0.40 wt% C",
-        "files": [f"rve_{name}.npz" for name in order],
+        "alloy": title,
+        "files": [f"rve_{tag}_{name}.npz" if tag else f"rve_{name}.npz" for name in order],
         "grid_voxels": N,
         "length_m": LENGTH_M,
         "phase_ids": {str(key): value for key, value in PHASE_NAMES.items()},
@@ -205,15 +212,16 @@ def _write_summary(results: dict, hold: float) -> None:
             "orientation_matrix": "crystal orientation, shape (N,N,N,3,3)",
             "euler_bunge_rad": "Bunge angles in radians",
         },
-        "yield_strength": YIELD_OMISSION,
+        "yield_strength": YIELD_OMISSION if yield_note is None else yield_note,
         "pearlite_potential": "bcc carbon potential at the colony-average carbon",
     }
-    (OUT / "levelset_fields.json").write_text(json.dumps(manifest, indent=2) + "\n")
+    manifest_name = f"levelset_fields_{tag}.json" if tag else "levelset_fields.json"
+    (OUT / manifest_name).write_text(json.dumps(manifest, indent=2) + "\n")
 
 
-def _check_grid(grid, table) -> None:
+def _check_grid(grid, table, thermo_path: Path | None = None) -> None:
     reference = None
-    with THERMO.open(newline="") as handle:
+    with (THERMO if thermo_path is None else thermo_path).open(newline="") as handle:
         import csv
         for row in csv.DictReader(handle):
             if abs(float(row["T_K"]) - 900.0) < 1e-6:
@@ -226,7 +234,7 @@ def _check_grid(grid, table) -> None:
         raise SystemExit(f"Driving-force grid disagrees with the thermo table at 900 K: {sampled} vs {reference}")
 
 
-def _check(results: dict, table, grid) -> None:
+def _check(results: dict, table, grid, require_oil_ferrite: bool = True) -> None:
     slow = results["slow"].fractions()
     fast = results["fast"].fractions()
     oil = results["oil_quench_hold"]
@@ -240,7 +248,7 @@ def _check(results: dict, table, grid) -> None:
         raise SystemExit("Voronoi relaxation collapsed the austenite grain structure.")
     oil_ferrite = float(np.count_nonzero(np.isin(oil.phase, (1, 2))) / oil.phase.size)
     fast_ferrite = fast["allotriomorphic_ferrite"] + fast["widmanstatten_ferrite"]
-    if oil_ferrite <= fast_ferrite:
+    if require_oil_ferrite and oil_ferrite <= fast_ferrite:
         raise SystemExit("Oil quench-and-hold did not form more ferrite than the fast quench.")
     for name, micro in results.items():
         mean_carbon = float(np.mean(micro.x_carbon))
@@ -260,11 +268,13 @@ def _check(results: dict, table, grid) -> None:
             raise SystemExit(f"{name} Nye tensor is not a finite 3x3 field")
         if np.count_nonzero(micro.phase == 0):
             raise SystemExit(f"{name} still contains untransformed austenite")
-    if float(np.mean(np.abs(diffusion_driving_force(
+    slow_phases = sum(value > 0.01 for value in slow.values())
+    slow_gradient = float(np.mean(np.abs(diffusion_driving_force(
         carbon_potential(grid, results["slow"].phase, FINAL_K, results["slow"].x_carbon),
         results["slow"].length_m / N,
-    )))) <= 0.0:
-        raise SystemExit("Slow-cool diffusion driving force is identically zero.")
+    ))))
+    if slow_phases > 1 and slow_gradient <= 0.0:
+        raise SystemExit("Slow-cool diffusion driving force is identically zero across a multiphase RVE.")
     retained = oil.phase == 6
     if np.any(retained):
         enriched = float(np.mean(oil.x_carbon[retained]))
@@ -273,5 +283,71 @@ def _check(results: dict, table, grid) -> None:
     print("RVE checks passed")
 
 
+def _has_ferrite_austenite(table) -> bool:
+    for phase_name, fraction in zip(table.phases, table.f_alpha):
+        if "FCC" in phase_name and "BCC" in phase_name and "CEMENTITE" not in phase_name and fraction > 0.05:
+            return True
+    return False
+
+
+def run_alloy(tag: str, title: str, thermo_name: str) -> None:
+    """Same Voronoi RVE and four paths, written under filenames that include tag."""
+    thermo_path = ROOT / "matlab" / "examples" / thermo_name
+    table = load_thermo(str(thermo_path))
+    grid = load_driving_grid(str(DRIVING))
+    _check_grid(grid, table, thermo_path)
+    weight = weight_percent_carbon(float(table.x_alloy))
+    print(f"{title}  x_C={table.x_alloy:.8f}  {weight:.4f} wt% C  Ae1={table.ae1:.0f} K  Ae3={table.ae3:.0f} K")
+    label, orientations = voronoi_and_relax(N, N_GRAINS, SEED)
+    intercept = mean_lineal_intercept(label, LENGTH_M)
+    print(f"Austenite grains: {len(np.unique(label))}, mean intercept {intercept * 1e6:.1f} um")
+    austenite = Microstructure.from_austenite(label, orientations, LENGTH_M, table.x_alloy, 1180.0)
+    paths = schedules(table)
+    hold = float(paths.pop("hold_K"))
+    print(f"Oil quench-and-hold: 30 K/s to {hold:.0f} K, hold 60 s, then 30 K/s to 300 K")
+    frames = []
+    azimuth = 22.0
+
+    def remember(temperature, micro, force=False):
+        nonlocal azimuth
+        targets = {1180, 1100, 1040, 1000, 960, 920, 880, 840, 780, 720, 640, 560, 480, 400, 300}
+        near = any(abs(temperature - target) <= 8 for target in targets)
+        if not (force or near):
+            return
+        frames.append((micro.phase.copy(), micro.parent.copy(), azimuth, temperature))
+        azimuth += 3.0
+
+    remember(1180.0, austenite, force=True)
+    results = {}
+    note = yield_note_for(weight)
+    for name, schedule in paths.items():
+        print(f"Cooling: {name}")
+        micro = austenite.copy()
+        recorder = (lambda temperature, current: remember(temperature, current)) if name == "slow" else None
+        cool(micro, table, schedule, record=recorder)
+        results[name] = micro
+        _report(name, micro)
+        _save(name, micro, table, grid, hold, tag=tag, yield_note=note)
+        picture = panel(
+            micro.phase,
+            micro.parent,
+            28.0,
+            f"{title} {TITLES[name]}  final at 300 K",
+        )
+        picture.save(OUT / f"final_{tag}_{name}.png")
+    _write_gif(frames, caption=f"{title} slow cool", filename=f"slow_cool_{tag}.gif")
+    _write_summary(results, hold, title=title, tag=tag, yield_note=note)
+    _check(results, table, grid, require_oil_ferrite=_has_ferrite_austenite(table))
+    print(f"Wrote {tag} under {OUT}")
+
+
+def run_extra() -> None:
+    run_alloy("fe_eutectoid", "Fe-0.766C eutectoid", "stk_thermo_fe_eutectoid.csv")
+    run_alloy("fe_1p10c", "Fe-1.10C hypereutectoid", "stk_thermo_fe_1p10c.csv")
+
+
 if __name__ == "__main__":
-    main()
+    if len(sys.argv) > 1 and sys.argv[1] == "--extra":
+        run_extra()
+    else:
+        main()

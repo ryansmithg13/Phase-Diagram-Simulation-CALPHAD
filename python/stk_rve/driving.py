@@ -40,6 +40,22 @@ ENERGY_NOTE = (
     "did not return a root."
 )
 
+def yield_note_for(weight_percent: float) -> str:
+    """Speich-Warlimont does not cover this carbon level, so no yield is stored."""
+    return (
+        "Omitted. Speich and Warlimont, J. Iron Steel Inst. 206 (1968) 385, "
+        "as printed by Krauss, Mater. Sci. Eng. A 273-275 (1999) 40-57, eq. (2), "
+        "give the 0.2% proof stress of Fe-C martensite as "
+        "413 + 1720*(wt% C)**0.5 MPa. Marder (PhD thesis, Lehigh, 1968) limits "
+        "that fit to 0.004-0.18 wt% C. "
+        f"This alloy is {weight_percent:.3f} wt% C, outside that range, "
+        "and Krauss notes that above about 0.2 wt% C the carbon is no "
+        "longer fully segregated to dislocations. No other published yield "
+        "equation with constants that could be read covers this binary, "
+        "so the number is not stored."
+    )
+
+
 YIELD_OMISSION = (
     "Omitted. Speich and Warlimont, J. Iron Steel Inst. 206 (1968) 385, "
     "as printed by Krauss, Mater. Sci. Eng. A 273-275 (1999) 40-57, eq. (2), "

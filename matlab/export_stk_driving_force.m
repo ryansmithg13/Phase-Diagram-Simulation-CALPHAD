@@ -18,7 +18,7 @@ function export_stk_driving_force()
     database = fe_c_assessed();
     temperatures = 300:50:1200;
     x_values = [1e-4, 3e-4, 1e-3, 2e-3, 4e-3, 8e-3, 0.012, ...
-        0.018330366, 0.03, 0.05, 0.08, 0.12, 0.15];
+        0.018330366, 0.03, 0.034660583, 0.049170451, 0.05, 0.08, 0.12, 0.15, 0.16];
     out = fullfile(here, 'examples', 'stk_driving_force_fe04c.csv');
     fid = fopen(out, 'w');
     fprintf(fid, 'T_K,x_C,G_fcc,G_bcc,dG_J_mol,mu_fcc,mu_bcc\n');

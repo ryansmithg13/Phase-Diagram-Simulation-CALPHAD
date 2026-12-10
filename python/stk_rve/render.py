@@ -112,12 +112,12 @@ PHASE_LABELS = {
 }
 
 
-def comparison(items: list) -> Image.Image:
+def comparison(items: list, title: str = "Fe-0.40C final microstructures") -> Image.Image:
     """Four final microstructures. Each item is (phase, parent, title)."""
     cell_w, cell_h = 300, 560
     canvas = Image.new("RGB", (cell_w * 2 + 30, cell_h * 2 + 56), (18, 18, 20))
     draw = ImageDraw.Draw(canvas)
-    draw.text((12, 8), "Fe-0.40C final microstructures", fill=(240, 240, 240))
+    draw.text((12, 8), title, fill=(240, 240, 240))
     for index, (phase, parent, title) in enumerate(items):
         column = index % 2
         row = index // 2
@@ -133,12 +133,12 @@ def comparison(items: list) -> Image.Image:
     return canvas
 
 
-def stacked_bars(fractions: list, names: list) -> Image.Image:
+def stacked_bars(fractions: list, names: list, title: str = "Fe-0.40C phase fractions versus cooling path") -> Image.Image:
     """Phase-fraction stacked bars. fractions is a list of id -> fraction maps."""
     width, height = 980, 560
     canvas = Image.new("RGB", (width, height), (18, 18, 20))
     draw = ImageDraw.Draw(canvas)
-    draw.text((16, 12), "Fe-0.40C phase fractions versus cooling path", fill=(240, 240, 240))
+    draw.text((16, 12), title, fill=(240, 240, 240))
     left, right, top, bottom = 70, 620, 48, 470
     plot_h = bottom - top
     draw.line((left, top, left, bottom), fill=(200, 200, 200))

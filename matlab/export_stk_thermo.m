@@ -1,13 +1,14 @@
-function export_stk_thermo()
+function export_stk_thermo(x_carbon, out_name)
 %EXPORT_STK_THERMO Fe-C quantities the STK cooling model reads.
-%   Medium-carbon alloy, 0.40 wt% C. Mole fraction uses the standard
-%   atomic weights 12.011 (C) and 55.845 (Fe). For each temperature the
+%   The default alloy is 0.40 wt% C. Pass an atom fraction and a file name
+%   to write another alloy without replacing that table. Mole fractions use
+%   the atomic weights 12.011 (C) and 55.845 (Fe). For each temperature the
 %   file records the stable equilibrium, the metastable ferrite-austenite
 %   tie-line, the austenite-cementite tie-line, the diffusionless and
 %   parallel-tangent driving forces, and the carbon diffusivity in
 %   austenite at the alloy composition.
 %
-%   Equilibrium is calphad.equilibrium.solve on fe_c_assessed. Diffusivity
+%   Equilibrium is the lower convex hull on fe_c_assessed. Diffusivity
 %   is calphad.diffusion.chemical_diffusivity.
 
     if exist('OCTAVE_VERSION', 'builtin')
@@ -19,10 +20,15 @@ function export_stk_thermo()
     addpath(here);
     addpath(fullfile(here, 'examples'));
     database = fe_c_assessed();
-    x_carbon = mole_fraction_carbon(0.40);
-    fprintf('Medium carbon steel: 0.40 wt%% C, x_C = %.6g\n', x_carbon);
+    if nargin < 1 || isempty(x_carbon)
+        x_carbon = mole_fraction_carbon(0.40);
+    end
+    if nargin < 2 || isempty(out_name)
+        out_name = 'stk_thermo_fe04c.csv';
+    end
+    fprintf('Fe-C alloy: %.6f wt%% C, x_C = %.8g\n', weight_percent(x_carbon), x_carbon);
     temperatures = 600:25:1200;
-    out = fullfile(here, 'examples', 'stk_thermo_fe04c.csv');
+    out = fullfile(here, 'examples', out_name);
     fid = fopen(out, 'w');
     fprintf(fid, ['T_K,x_alloy,G_fcc,G_bcc,dG_diffusionless,dG_nucleation,' ...
         'x_alpha_fg,x_gamma_fg,f_alpha_fg,x_alpha_eq,x_gamma_eq,x_cem_eq,' ...
@@ -60,6 +66,11 @@ function x = mole_fraction_carbon(weight_percent)
     n_c = w / 12.011;
     n_fe = (1 - w) / 55.845;
     x = n_c / (n_c + n_fe);
+end
+
+function weight = weight_percent(x_carbon)
+    mass = x_carbon * 12.011 + (1 - x_carbon) * 55.845;
+    weight = 100 * x_carbon * 12.011 / mass;
 end
 
 function [G, x_out] = g_atom(database, phase_name, x_carbon, T, site_ratio)

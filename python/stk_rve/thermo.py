@@ -52,8 +52,12 @@ def weight_percent_carbon(x_carbon: float) -> float:
 
 
 def martensite_start_kelvin(x_carbon: float) -> float:
-    """Andrews' linear Ms for Fe-C, returned in kelvin."""
-    return 273.15 + 539.0 - 423.0 * weight_percent_carbon(x_carbon) / 100.0
+    """Andrews' linear Ms for Fe-C, returned in kelvin.
+
+    Ms(deg C) = 539 - 423 w_C with w_C in weight percent, as cited in this
+    module. weight_percent_carbon already returns that percent.
+    """
+    return 273.15 + 539.0 - 423.0 * weight_percent_carbon(x_carbon)
 
 
 def attempt_frequency(temperature: float) -> float:
@@ -124,11 +128,19 @@ def load_thermo(path: str) -> ThermoTable:
     temperature = temperature[order]
     phases = [rows[i]["phases_eq"] for i in order]
     f_alpha = column("f_alpha_fg")[order]
-    # Ae1: warmest tabulated state that is already ferrite + cementite.
-    cementite_rows = [temperature[i] for i, name in enumerate(phases) if "CEMENTITE" in name]
+    # Ae1: warmest tabulated ferrite + cementite state, half a step above it.
+    # Cementite coexisting with austenite is the cementite solvus, not Ae1.
+    step = float(temperature[1] - temperature[0])
+    cementite_rows = [
+        temperature[i]
+        for i, name in enumerate(phases)
+        if "CEMENTITE" in name and "BCC" in name and "FCC" not in name
+    ]
+    if not cementite_rows:
+        cementite_rows = [temperature[i] for i, name in enumerate(phases) if "CEMENTITE" in name]
     ferrite_rows = [temperature[i] for i, fraction in enumerate(f_alpha) if fraction > 0.02]
-    ae1 = float(max(cementite_rows)) + 0.5 * (temperature[1] - temperature[0])
-    ae3 = float(max(ferrite_rows))
+    ae1 = float(max(cementite_rows)) + 0.5 * step
+    ae3 = float(max(ferrite_rows)) if ferrite_rows else ae1
     x_alpha = column("x_alpha_fg")[order]
     x_gamma = column("x_gamma_fg")[order]
     # Single-phase austenite rows store the alloy composition in the tie columns.
