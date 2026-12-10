@@ -1,10 +1,11 @@
-"""Austenite grains: phase-field nucleation and growth, then curvature relaxation.
+"""Austenite grains: periodic Voronoi seeds, then curvature relaxation.
 
-The free-energy functional of the multi-order-parameter grain model
-(Fan and Chen, Acta Mater. 45 (1997) 611) is the Lagrangian. While a bulk
-tilt is on, nuclei grow and impinge. With the tilt off, the Allen-Cahn
-step is a gradient descent of that Lagrangian: curvature-driven grain-boundary
-motion at the austenitizing temperature.
+The seeds are a Voronoi tessellation on the periodic cube. The free-energy
+functional of the multi-order-parameter grain model (Fan and Chen, Acta
+Mater. 45 (1997) 611) is the Lagrangian. With the bulk tilt off, the
+Allen-Cahn step is a gradient descent of that Lagrangian, so the Voronoi
+boundaries relax by curvature. kappa, the mobility, and the time step are
+the discrete gradient-flow parameters, not STK kinetic constants.
 """
 
 from __future__ import annotations
@@ -47,38 +48,62 @@ def allen_cahn(eta: np.ndarray, kappa: float, mobility: float, dt: float, tilt: 
     return updated
 
 
-def nucleate_and_relax(n: int, n_grains: int, seed: int) -> tuple[np.ndarray, np.ndarray]:
-    """Return the grain-id volume and one orientation matrix per grain."""
+def voronoi_and_relax(n: int, n_grains: int, seed: int) -> tuple[np.ndarray, np.ndarray]:
+    """Return the relaxed grain-id volume and one orientation matrix per grain."""
     rng = np.random.default_rng(seed)
+    seeds = _place_seeds(n, n_grains, rng)
+    label0 = _voronoi(n, seeds)
     eta = np.zeros((n_grains, n, n, n), dtype=np.float32)
-    centers = []
-    occupied = np.zeros((n, n, n), dtype=bool)
-    zz, yy, xx = np.ogrid[0:n, 0:n, 0:n]
-    attempts = 0
-    while len(centers) < n_grains and attempts < n_grains * 40:
-        attempts += 1
-        center = rng.integers(0, n, size=3)
-        dz = np.minimum(np.abs(zz - center[0]), n - np.abs(zz - center[0]))
-        dy = np.minimum(np.abs(yy - center[1]), n - np.abs(yy - center[1]))
-        dx = np.minimum(np.abs(xx - center[2]), n - np.abs(xx - center[2]))
-        ball = (dz * dz + dy * dy + dx * dx) <= 4.0
-        if np.any(occupied[ball]):
-            continue
-        eta[len(centers)][ball] = 1.0
-        occupied[ball] = True
-        centers.append(center)
-    if len(centers) < n_grains:
-        raise RuntimeError("Could not place non-overlapping austenite nuclei.")
-    for _ in range(55):
-        eta = allen_cahn(eta, kappa=0.55, mobility=1.0, dt=0.06, tilt=2.0)
-    for _ in range(36):
+    for grain in range(n_grains):
+        eta[grain][label0 == grain] = 1.0
+    for _ in range(48):
         eta = allen_cahn(eta, kappa=0.55, mobility=1.0, dt=0.06, tilt=0.0)
     label = np.argmax(eta, axis=0).astype(np.int16)
     strength = np.max(eta, axis=0)
     if np.any(strength < 0.35):
-        label = _fill_uncovered(label, strength < 0.35, np.asarray(centers))
+        label = _fill_uncovered(label, strength < 0.35, seeds)
     orientations = np.stack([random_rotation(rng) for _ in range(n_grains)], axis=0)
     return label, orientations
+
+
+def nucleate_and_relax(n: int, n_grains: int, seed: int) -> tuple[np.ndarray, np.ndarray]:
+    """Voronoi seeds followed by curvature relaxation of the boundaries."""
+    return voronoi_and_relax(n, n_grains, seed)
+
+
+def _place_seeds(n: int, n_grains: int, rng: np.random.Generator) -> np.ndarray:
+    for separation in (8.0, 6.0, 4.5, 3.0):
+        seeds = []
+        tries = 0
+        while len(seeds) < n_grains and tries < 4000:
+            tries += 1
+            candidate = rng.random(3) * n
+            if all(_periodic_distance(candidate, other, n) >= separation for other in seeds):
+                seeds.append(candidate)
+        if len(seeds) == n_grains:
+            return np.stack(seeds, axis=0)
+    raise RuntimeError("Could not place separated austenite seeds.")
+
+
+def _periodic_distance(left: np.ndarray, right: np.ndarray, n: int) -> float:
+    delta = np.abs(left - right)
+    delta = np.minimum(delta, n - delta)
+    return float(np.sqrt(np.sum(delta * delta)))
+
+
+def _voronoi(n: int, seeds: np.ndarray) -> np.ndarray:
+    zz, yy, xx = np.mgrid[0:n, 0:n, 0:n]
+    coords = np.stack([zz, yy, xx], axis=-1).astype(np.float64)
+    best = np.full((n, n, n), np.inf)
+    label = np.zeros((n, n, n), dtype=np.int16)
+    for grain, seed in enumerate(seeds):
+        delta = np.abs(coords - seed.reshape(1, 1, 1, 3))
+        delta = np.minimum(delta, n - delta)
+        distance = np.sum(delta * delta, axis=-1)
+        closer = distance < best
+        label[closer] = grain
+        best[closer] = distance[closer]
+    return label
 
 
 def _fill_uncovered(label: np.ndarray, gaps: np.ndarray, centers: np.ndarray) -> np.ndarray:

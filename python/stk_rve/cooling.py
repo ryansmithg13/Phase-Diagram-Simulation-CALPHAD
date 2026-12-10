@@ -2,7 +2,10 @@
 
 Volume increments follow Jones and Bhadeshia: extended volume is converted
 to real volume by the fraction of austenite that is still free
-(Chen, thesis, 2009, equations for dV = (1 - sum V) dV_e). Allotriomorphic
+(Chen, thesis, 2009, equations for dV = (1 - sum V) dV_e). That factor is
+the JMAK correction printed for this model. Separate Avrami (k, n) pairs
+are not used, because Chen prints K1-K5 rather than fitted Avrami constants.
+Allotriomorphic
 ferrite thickens parabolically from the carbon diffusion balance printed
 as equations (3.5) and (3.6) of that thesis, using the assessed diffusivity
 and the ferrite-austenite tie-line. Pearlite uses the same carbon-diffusion
@@ -150,8 +153,11 @@ def schedules(table: ThermoTable) -> dict:
     """Imposed thermal paths. Rates are process conditions, not material data.
 
     Slow cooling, 0.05 K/s, is the continuous-cooling rate Chen used for the
-    binary Fe-C series. The hold for quench-and-partition is the warmest
-    tabulated temperature that is still inside ferrite + austenite.
+    binary Fe-C series. Medium (1 K/s), oil (30 K/s), and the fast quench
+    (500 K/s) are the same imposed paths as the previous RVE, not new rate
+    constants. The oil quench-and-hold cools at the oil rate to the coolest
+    tabulated ferrite + austenite temperature, holds 60 s, then continues
+    at the oil rate to 300 K. The 60 s hold is imposed, not a fitted time.
     """
     hot = 1180.0
     cold = 300.0
@@ -170,17 +176,15 @@ def schedules(table: ThermoTable) -> dict:
 
     slow = ramp(0.05, hot, cold)
     medium = ramp(1.0, hot, cold)
-    oil = ramp(30.0, hot, cold)
     fast = ramp(500.0, hot, cold)
-    quench_partition = ramp(30.0, hot, hold)
-    quench_partition.append((hold, 60.0))
-    quench_partition.extend(ramp(500.0, hold, cold))
+    oil_quench_hold = ramp(30.0, hot, hold)
+    oil_quench_hold.append((hold, 60.0))
+    oil_quench_hold.extend(ramp(30.0, hold, cold))
     return {
         "slow": slow,
         "medium": medium,
-        "oil": oil,
         "fast": fast,
-        "quench_partition": quench_partition,
+        "oil_quench_hold": oil_quench_hold,
         "hold_K": hold,
     }
 

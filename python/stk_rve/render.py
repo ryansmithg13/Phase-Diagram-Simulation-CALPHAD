@@ -101,6 +101,80 @@ def _shade(phase: int, parent: int, index: int) -> tuple:
     return tuple(int(max(0, min(255, channel * factor))) for channel in base)
 
 
+PHASE_LABELS = {
+    0: "austenite",
+    1: "allotriomorphic ferrite",
+    2: "Widmanstatten ferrite",
+    3: "bainite",
+    4: "pearlite",
+    5: "martensite",
+    6: "retained austenite",
+}
+
+
+def comparison(items: list) -> Image.Image:
+    """Four final microstructures. Each item is (phase, parent, title)."""
+    cell_w, cell_h = 300, 560
+    canvas = Image.new("RGB", (cell_w * 2 + 30, cell_h * 2 + 56), (18, 18, 20))
+    draw = ImageDraw.Draw(canvas)
+    draw.text((12, 8), "Fe-0.40C final microstructures", fill=(240, 240, 240))
+    for index, (phase, parent, title) in enumerate(items):
+        column = index % 2
+        row = index // 2
+        left = 10 + column * cell_w
+        top = 36 + row * cell_h
+        view = render_view(phase, parent, 28.0 + 12.0 * index, 18.0, 280)
+        slab = render_slice(phase, parent, 2, 250)
+        canvas.paste(view, (left, top + 18))
+        canvas.paste(slab, (left + 16, top + 304))
+        draw.text((left, top), title, fill=(240, 240, 240))
+        draw.text((left, top + 300), "3D", fill=(170, 170, 170))
+        draw.text((left, top + 536), "mid-plane slice", fill=(170, 170, 170))
+    return canvas
+
+
+def stacked_bars(fractions: list, names: list) -> Image.Image:
+    """Phase-fraction stacked bars. fractions is a list of id -> fraction maps."""
+    width, height = 980, 560
+    canvas = Image.new("RGB", (width, height), (18, 18, 20))
+    draw = ImageDraw.Draw(canvas)
+    draw.text((16, 12), "Fe-0.40C phase fractions versus cooling path", fill=(240, 240, 240))
+    left, right, top, bottom = 70, 620, 48, 470
+    plot_h = bottom - top
+    draw.line((left, top, left, bottom), fill=(200, 200, 200))
+    draw.line((left, bottom, right, bottom), fill=(200, 200, 200))
+    for tick in range(0, 11, 2):
+        y = bottom - int(round(plot_h * tick / 10.0))
+        draw.line((left - 6, y, left, y), fill=(200, 200, 200))
+        draw.text((16, y - 6), f"{tick / 10:.1f}", fill=(190, 190, 190))
+    present = []
+    for phase_id in range(7):
+        if any(item.get(phase_id, 0.0) > 0.004 for item in fractions):
+            present.append(phase_id)
+    slot = (right - left) / max(len(names), 1)
+    bar_w = min(70, int(slot * 0.45))
+    for index, (name, item) in enumerate(zip(names, fractions)):
+        x0 = int(left + slot * index + (slot - bar_w) / 2)
+        y_cursor = bottom
+        for phase_id in present:
+            fraction = float(item.get(phase_id, 0.0))
+            bar_h = int(round(plot_h * fraction))
+            if bar_h <= 0:
+                continue
+            y1 = y_cursor - bar_h
+            draw.rectangle((x0, y1, x0 + bar_w, y_cursor), fill=COLORS[phase_id])
+            y_cursor = y1
+        label = name.replace("_", " ")
+        draw.text((x0 - 8, bottom + 12), label, fill=(220, 220, 220))
+    legend_x = 660
+    legend_y = 70
+    for phase_id in present:
+        draw.rectangle((legend_x, legend_y, legend_x + 18, legend_y + 18), fill=COLORS[phase_id])
+        draw.text((legend_x + 26, legend_y + 2), PHASE_LABELS[phase_id], fill=(230, 230, 230))
+        legend_y += 28
+    return canvas
+
+
 def _camera(azimuth_deg: float, elev_deg: float) -> np.ndarray:
     azimuth = np.deg2rad(azimuth_deg)
     elev = np.deg2rad(elev_deg)
