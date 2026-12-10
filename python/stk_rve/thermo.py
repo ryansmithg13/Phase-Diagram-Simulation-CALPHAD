@@ -88,6 +88,8 @@ class ThermoTable:
     f_alpha: np.ndarray
     x_cem: np.ndarray
     f_cem: np.ndarray
+    x_gamma_eq: np.ndarray
+    x_cem_eq: np.ndarray
     x_t0: np.ndarray
     x_t0p: np.ndarray
     diffusivity: np.ndarray
@@ -158,6 +160,8 @@ def load_thermo(path: str) -> ThermoTable:
         f_alpha=f_alpha,
         x_cem=_filled(column("x_cem_eq")[order], 0.25),
         f_cem=np.nan_to_num(column("f_cem_eq")[order], nan=0.0),
+        x_gamma_eq=column("x_gamma_eq")[order],
+        x_cem_eq=column("x_cem_eq")[order],
         x_t0=_filled(column("x_T0")[order]),
         x_t0p=_filled(column("x_T0p")[order]),
         diffusivity=column("D_gamma")[order],

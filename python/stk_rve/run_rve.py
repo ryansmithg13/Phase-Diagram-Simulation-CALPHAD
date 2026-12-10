@@ -238,8 +238,8 @@ def _check(results: dict, table, grid, require_oil_ferrite: bool = True) -> None
     slow = results["slow"].fractions()
     fast = results["fast"].fractions()
     oil = results["oil_quench_hold"]
-    slow_diffusional = slow["allotriomorphic_ferrite"] + slow["pearlite"] + slow["widmanstatten_ferrite"]
-    fast_diffusional = fast["allotriomorphic_ferrite"] + fast["pearlite"] + fast["widmanstatten_ferrite"]
+    slow_diffusional = slow["allotriomorphic_ferrite"] + slow["pearlite"] + slow["widmanstatten_ferrite"] + slow["proeutectoid_cementite"]
+    fast_diffusional = fast["allotriomorphic_ferrite"] + fast["pearlite"] + fast["widmanstatten_ferrite"] + fast["proeutectoid_cementite"]
     if slow_diffusional <= fast_diffusional:
         raise SystemExit("Slow cooling did not form more diffusional product than the fast quench.")
     if fast["martensite"] <= slow["martensite"]:
@@ -276,7 +276,7 @@ def _check(results: dict, table, grid, require_oil_ferrite: bool = True) -> None
     if slow_phases > 1 and slow_gradient <= 0.0:
         raise SystemExit("Slow-cool diffusion driving force is identically zero across a multiphase RVE.")
     retained = oil.phase == 6
-    if np.any(retained):
+    if np.any(retained) and oil.fractions()["proeutectoid_cementite"] < 0.01:
         enriched = float(np.mean(oil.x_carbon[retained]))
         if enriched + 1e-5 < table.x_alloy:
             raise SystemExit("Oil quench-and-hold austenite is not carbon-enriched.")
@@ -290,7 +290,7 @@ def _has_ferrite_austenite(table) -> bool:
     return False
 
 
-def run_alloy(tag: str, title: str, thermo_name: str) -> None:
+def run_alloy(tag: str, title: str, thermo_name: str, proeutectoid_cementite: bool = False) -> None:
     """Same Voronoi RVE and four paths, written under filenames that include tag."""
     thermo_path = ROOT / "matlab" / "examples" / thermo_name
     table = load_thermo(str(thermo_path))
@@ -302,6 +302,11 @@ def run_alloy(tag: str, title: str, thermo_name: str) -> None:
     intercept = mean_lineal_intercept(label, LENGTH_M)
     print(f"Austenite grains: {len(np.unique(label))}, mean intercept {intercept * 1e6:.1f} um")
     austenite = Microstructure.from_austenite(label, orientations, LENGTH_M, table.x_alloy, 1180.0)
+    if proeutectoid_cementite:
+        # Mean intercept of a sphere is 4R/3, so R = 3/4 of the measured intercept.
+        austenite.proeutectoid_cementite = True
+        austenite.grain_radius_m = 0.75 * intercept
+        print(f"Proeutectoid cementite shell, spherical radius {austenite.grain_radius_m * 1e6:.1f} um")
     paths = schedules(table)
     hold = float(paths.pop("hold_K"))
     print(f"Oil quench-and-hold: 30 K/s to {hold:.0f} K, hold 60 s, then 30 K/s to 300 K")
@@ -343,11 +348,18 @@ def run_alloy(tag: str, title: str, thermo_name: str) -> None:
 
 def run_extra() -> None:
     run_alloy("fe_eutectoid", "Fe-0.766C eutectoid", "stk_thermo_fe_eutectoid.csv")
-    run_alloy("fe_1p10c", "Fe-1.10C hypereutectoid", "stk_thermo_fe_1p10c.csv")
+    run_alloy("fe_1p10c", "Fe-1.10C hypereutectoid", "stk_thermo_fe_1p10c.csv", proeutectoid_cementite=True)
 
 
 if __name__ == "__main__":
     if len(sys.argv) > 1 and sys.argv[1] == "--extra":
         run_extra()
+    elif len(sys.argv) > 1 and sys.argv[1] == "--fe-1p10c":
+        run_alloy(
+            "fe_1p10c",
+            "Fe-1.10C hypereutectoid",
+            "stk_thermo_fe_1p10c.csv",
+            proeutectoid_cementite=True,
+        )
     else:
         main()

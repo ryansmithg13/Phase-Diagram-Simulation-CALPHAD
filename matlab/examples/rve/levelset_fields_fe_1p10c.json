@@ -16,7 +16,8 @@
     "3": "bainite",
     "4": "pearlite",
     "5": "martensite",
-    "6": "retained_austenite"
+    "6": "retained_austenite",
+    "7": "proeutectoid_cementite"
   },
   "arrays": {
     "phase": "uint8 phase id",

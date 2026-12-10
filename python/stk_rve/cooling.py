@@ -44,6 +44,7 @@ BAINITE = 3
 PEARLITE = 4
 MARTENSITE = 5
 RETAINED = 6
+CEMENTITE = 7
 
 PHASE_NAMES = {
     AUSTENITE: "austenite",
@@ -53,6 +54,7 @@ PHASE_NAMES = {
     PEARLITE: "pearlite",
     MARTENSITE: "martensite",
     RETAINED: "retained_austenite",
+    CEMENTITE: "proeutectoid_cementite",
 }
 
 
@@ -72,6 +74,9 @@ class Microstructure:
     ferrite_z2: float = 0.0
     pearlite_z2: float = 0.0
     widmanstatten_z2: float = 0.0
+    proeutectoid_cementite: bool = False
+    cementite_fourier: float = 0.0
+    grain_radius_m: float = 0.0
     history: list = field(default_factory=list)
 
     @classmethod
@@ -108,6 +113,9 @@ class Microstructure:
             ferrite_z2=self.ferrite_z2,
             pearlite_z2=self.pearlite_z2,
             widmanstatten_z2=self.widmanstatten_z2,
+            proeutectoid_cementite=self.proeutectoid_cementite,
+            cementite_fourier=self.cementite_fourier,
+            grain_radius_m=self.grain_radius_m,
             history=[],
         )
 
@@ -208,6 +216,12 @@ def _step(micro: Microstructure, table: ThermoTable, temperature: float, dt: flo
     if n_aust == 0:
         return
     total = micro.phase.size
+    if micro.proeutectoid_cementite:
+        _grow_proeutectoid_cementite(micro, table, temperature, dt, row)
+        austenite = micro.phase == AUSTENITE
+        n_aust = int(np.count_nonzero(austenite))
+        if n_aust == 0:
+            return
     x_bar = micro.austenite_carbon()
     dx = micro.length_m / micro.phase.shape[0]
     intercept = _intercept(micro)
@@ -269,6 +283,113 @@ def _step(micro: Microstructure, table: ThermoTable, temperature: float, dt: flo
             wants[key] = int(wants.get(key, 0) * scale)
     _place(micro, table, temperature, x_bar, wants, dx)
     _place_martensite(micro, temperature, dx)
+
+
+def _grow_proeutectoid_cementite(micro, table, temperature: float, dt: float, row: dict) -> None:
+    """Grain-boundary cementite shell of Heckel and Paxton.
+
+    Vogric, Kozeschnik, Svoboda, Fuehrer, Kreyca, Wei, and
+    Povoden-Karadeniz, Metall. Mater. Trans. A 53A (2022),
+    https://doi.org/10.1007/s11661-022-06784-1, reprint the isothermal
+    shell balance as their equations (1) and (2). Equation (2) is Crank's
+    mean concentration in a sphere. The printed exponent is -n^2 pi^2 D t / R^2;
+    R^2 is required for that group to be dimensionless. Heckel and Paxton,
+    Trans. Metall. Soc. AIME 218 (1960) 799, was not readable here.
+    Ando and Krauss give d = A t^b with b only as 0.1-0.25 for a Cr-Mn-Si
+    steel, and no value of A, so that fit is not used.
+
+    Vogric et al. report that this shell model grows faster than the
+    Heckel-Paxton Fe-C measurements. It is used because it is the closed-form
+    Fe-C law that could be read. D(T) and the austenite/cementite tie-line
+    are the assessed values already in the thermo table. The sphere radius is
+    three quarters of the measured mean lineal intercept, because the mean
+    intercept of a sphere is 4R/3. On a cooling path, D is taken as constant
+    on each segment and the Fourier number adds D dt / R^2.
+    """
+    tie = _gamma_cementite_tie(table, temperature)
+    if tie is None or micro.grain_radius_m <= 0.0:
+        return
+    x_gamma, x_cem = tie
+    radius = micro.grain_radius_m
+    micro.cementite_fourier += row["D"] * dt / (radius * radius)
+    approach = _crank_approach(micro.cementite_fourier)
+    x_initial = float(table.x_alloy)
+    x_mean = x_initial - approach * (x_initial - x_gamma)
+    fraction = (x_initial - x_mean) / max(x_cem - x_mean, 1e-8)
+    fraction = float(np.clip(fraction, 0.0, 0.95))
+    total = micro.phase.size
+    n_target = int(round(fraction * total))
+    n_have = int(np.count_nonzero(micro.phase == CEMENTITE))
+    n_new = n_target - n_have
+    austenite = micro.phase == AUSTENITE
+    if n_new > 0 and np.any(austenite):
+        priority = -_boundary_distance(micro.parent).astype(float)
+        _convert(
+            micro, austenite, n_new, priority, CEMENTITE, None, temperature, x_initial, carbon="keep",
+        )
+    cementite = micro.phase == CEMENTITE
+    if np.any(cementite):
+        micro.x_carbon[cementite] = np.float32(x_cem)
+    _restore_alloy_carbon(micro, x_initial)
+
+
+def _gamma_cementite_tie(table: ThermoTable, temperature: float):
+    """Austenite and cementite carbon on the assessed FCC + cementite tie."""
+    step = float(table.T[1] - table.T[0])
+    temperatures = []
+    x_gamma = []
+    x_cem = []
+    for index, name in enumerate(table.phases):
+        if "FCC" in name and "CEMENTITE" in name and "BCC" not in name:
+            gamma = float(table.x_gamma_eq[index])
+            cementite = float(table.x_cem_eq[index])
+            if np.isfinite(gamma):
+                temperatures.append(float(table.T[index]))
+                x_gamma.append(gamma)
+                x_cem.append(cementite if np.isfinite(cementite) else 0.25)
+    if not temperatures:
+        return None
+    acm = max(temperatures) + 0.5 * step
+    if temperature >= acm or temperature < table.ae1:
+        return None
+    temperatures.append(acm)
+    x_gamma.append(float(table.x_alloy))
+    x_cem.append(x_cem[-1])
+    order = np.argsort(temperatures)
+    grid_t = np.asarray(temperatures, dtype=float)[order]
+    gamma = float(np.interp(temperature, grid_t, np.asarray(x_gamma, dtype=float)[order]))
+    cementite = float(np.interp(temperature, grid_t, np.asarray(x_cem, dtype=float)[order]))
+    if gamma >= float(table.x_alloy) - 1e-6:
+        return None
+    return gamma, cementite
+
+
+def _crank_approach(fourier: float) -> float:
+    """Fraction of the way from the initial carbon to the surface carbon."""
+    if fourier <= 1e-12:
+        return 0.0
+    if fourier > 3.0:
+        return 1.0
+    series = 0.0
+    limit = 4000
+    for n in range(1, limit + 1):
+        decay = math.exp(-n * n * math.pi * math.pi * fourier)
+        series += decay / (n * n)
+        if decay < 1e-14:
+            break
+    else:
+        series += 1.0 / limit
+    approach = 1.0 - (6.0 / (math.pi * math.pi)) * series
+    return float(np.clip(approach, 0.0, 1.0))
+
+
+def _restore_alloy_carbon(micro: Microstructure, x_alloy: float) -> None:
+    total = micro.phase.size
+    deficit = x_alloy * total - float(np.sum(micro.x_carbon))
+    austenite = micro.phase == AUSTENITE
+    n_aust = int(np.count_nonzero(austenite))
+    if n_aust > 0 and deficit != 0.0:
+        micro.x_carbon[austenite] += np.float32(deficit / n_aust)
 
 
 def _parabolic_increment(row: dict, x_bar: float, dt: float) -> float:
@@ -453,14 +574,23 @@ def _assign_packets(micro: Microstructure, coords, phase_id: int) -> None:
     for parent in unique:
         key = (int(parent), int(phase_id))
         if key not in micro.packet_key:
-            variant = (int(parent) * 5 + int(phase_id) * 3) % 24
-            matrix = ks_variant(variant) @ micro.grain_orientation[int(parent)]
+            if int(phase_id) == CEMENTITE:
+                # No cementite/austenite orientation matrix was read, so the
+                # parent austenite orientation is kept.
+                variant = -1
+                matrix = micro.grain_orientation[int(parent)].copy()
+            else:
+                variant = (int(parent) * 5 + int(phase_id) * 3) % 24
+                matrix = ks_variant(variant) @ micro.grain_orientation[int(parent)]
             packet = micro.next_packet
             micro.next_packet += 1
             micro.packet_orientation[packet] = matrix
             micro.packet_key[key] = packet
         packet = micro.packet_key[key]
-        variant = (int(parent) * 5 + int(phase_id) * 3) % 24
+        if int(phase_id) == CEMENTITE:
+            variant = -1
+        else:
+            variant = (int(parent) * 5 + int(phase_id) * 3) % 24
         selected = parents == parent
         index = tuple(axis[selected] for axis in coords)
         micro.packet[index] = packet

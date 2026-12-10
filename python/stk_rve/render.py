@@ -13,6 +13,7 @@ COLORS = {
     4: (124, 58, 158),
     5: (42, 86, 176),
     6: (230, 210, 90),
+    7: (210, 214, 220),
 }
 
 
@@ -109,6 +110,7 @@ PHASE_LABELS = {
     4: "pearlite",
     5: "martensite",
     6: "retained austenite",
+    7: "proeutectoid cementite",
 }
 
 
@@ -148,7 +150,7 @@ def stacked_bars(fractions: list, names: list, title: str = "Fe-0.40C phase frac
         draw.line((left - 6, y, left, y), fill=(200, 200, 200))
         draw.text((16, y - 6), f"{tick / 10:.1f}", fill=(190, 190, 190))
     present = []
-    for phase_id in range(7):
+    for phase_id in range(8):
         if any(item.get(phase_id, 0.0) > 0.004 for item in fractions):
             present.append(phase_id)
     slot = (right - left) / max(len(names), 1)
