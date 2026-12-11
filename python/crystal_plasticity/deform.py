@@ -103,6 +103,7 @@ class SectionState:
     barrier_pa: np.ndarray
     carbon_pa: np.ndarray
     system_kind: np.ndarray
+    carries_load: np.ndarray | None = None
 
 
 def weight_percent(x_carbon: np.ndarray) -> np.ndarray:
@@ -173,17 +174,45 @@ def _already(normals, burgers, normal, direction) -> bool:
 
 
 def prepare_section(archive, z_index: int) -> SectionState:
-    phase = archive["phase"][z_index].astype(np.int16)
-    packet = archive["packet"][z_index].astype(np.int16)
-    parent = archive["parent_austenite"][z_index].astype(np.int16)
-    x_carbon = archive["x_carbon"][z_index].astype(np.float64)
-    orientation = archive["orientation_matrix"][z_index].astype(np.float64)
-    nye = archive["nye_per_m"][z_index].astype(np.float64)
-    energy = archive["energy_driving_force_J_mol"][z_index].astype(np.float64)
-    mu = archive["mu_C_J_mol"][z_index].astype(np.float64)
-    diffusion = archive["diffusion_driving_force_J_mol_m"][z_index].astype(np.float64)
-    euler = archive["euler_bunge_rad"][z_index].astype(np.float64)
-    spacing = float(archive["spacing_m"])
+    return finish_section(
+        archive["phase"][z_index].astype(np.int16),
+        archive["packet"][z_index].astype(np.int16),
+        archive["parent_austenite"][z_index].astype(np.int16),
+        archive["x_carbon"][z_index].astype(np.float64),
+        archive["orientation_matrix"][z_index].astype(np.float64),
+        archive["nye_per_m"][z_index].astype(np.float64),
+        archive["energy_driving_force_J_mol"][z_index].astype(np.float64),
+        archive["mu_C_J_mol"][z_index].astype(np.float64),
+        archive["diffusion_driving_force_J_mol_m"][z_index].astype(np.float64),
+        archive["euler_bunge_rad"][z_index].astype(np.float64),
+        float(archive["spacing_m"]),
+    )
+
+
+def finish_section(
+    phase,
+    packet,
+    parent,
+    x_carbon,
+    orientation,
+    nye,
+    energy,
+    mu,
+    diffusion,
+    euler,
+    spacing,
+    carries_load=None,
+) -> SectionState:
+    phase = np.asarray(phase, dtype=np.int16)
+    packet = np.asarray(packet, dtype=np.int16)
+    parent = np.asarray(parent, dtype=np.int16)
+    x_carbon = np.asarray(x_carbon, dtype=np.float64)
+    orientation = np.asarray(orientation, dtype=np.float64)
+    nye = np.asarray(nye, dtype=np.float64)
+    energy = np.asarray(energy, dtype=np.float64)
+    mu = np.asarray(mu, dtype=np.float64)
+    diffusion = np.asarray(diffusion, dtype=np.float64)
+    euler = np.asarray(euler, dtype=np.float64)
     bcc_b, bcc_n = bcc_systems()
     fcc_b, fcc_n = fcc_systems()
     if bcc_b.shape[0] != 12 or fcc_b.shape[0] != 12:
@@ -217,12 +246,14 @@ def prepare_section(archive, z_index: int) -> SectionState:
         barrier_pa=barrier,
         carbon_pa=carbon,
         system_kind=kind,
+        carries_load=None if carries_load is None else np.asarray(carries_load, dtype=bool),
     ), sample
 
 
 def deform(state: SectionState, schmid: np.ndarray, strain_path: list[np.ndarray]) -> SectionState:
     for increment in strain_path:
         state.elastic_strain = state.elastic_strain + increment
+        _clear_unloaded(state)
         _relax(state, schmid)
     return state
 
@@ -231,8 +262,13 @@ def anneal(state: SectionState, schmid: np.ndarray, passes: int = 12) -> Section
     """Zero the mean stress, then let reverse slip relax what remains."""
     for _ in range(passes):
         stress = hooke(state.elastic_strain)
-        mean = np.mean(stress, axis=(0, 1))
+        if state.carries_load is None:
+            mean = np.mean(stress, axis=(0, 1))
+        else:
+            loaded = stress[state.carries_load]
+            mean = np.mean(loaded, axis=0) if loaded.size else np.zeros((3, 3))
         state.elastic_strain = state.elastic_strain - compliance(mean)
+        _clear_unloaded(state)
         _relax(state, schmid)
     return state
 
@@ -291,8 +327,14 @@ def _plane_strain(ex: float, ey: float) -> np.ndarray:
     return strain
 
 
+def _clear_unloaded(state: SectionState) -> None:
+    if state.carries_load is not None:
+        state.elastic_strain[~state.carries_load] = 0.0
+
+
 def _relax(state: SectionState, schmid: np.ndarray) -> None:
     for _ in range(RELAX_ITERATIONS):
+        _clear_unloaded(state)
         stress = hooke(state.elastic_strain)
         resolved = np.einsum("yxij,yxsij->yxs", stress, schmid)
         rho_forest = 2.0 * np.minimum(state.rho_plus, state.rho_minus)
@@ -303,6 +345,8 @@ def _relax(state: SectionState, schmid: np.ndarray) -> None:
         tau_c = tau_c + state.barrier_pa[..., None] + tau_forest
         over = np.abs(resolved - tau_back) - tau_c
         active = over > 0.0
+        if state.carries_load is not None:
+            active = active & state.carries_load[..., None]
         shear = np.sign(resolved - tau_back) * np.minimum(over / G_PA * RELAX_FRACTION, MAX_SHEAR)
         shear = np.where(active, shear, 0.0)
         if not np.any(active):

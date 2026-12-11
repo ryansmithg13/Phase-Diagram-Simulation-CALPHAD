@@ -264,7 +264,7 @@ end
 function check_fe_c_cited()
     database = fe_c_interactions();
     T = 1000;
-    cementite = [-8983, 658.38, -113.578, -0.003059, 0, 610500, 0, 0];
+    cementite = [-10195.860754, 690.949887637, -118.47637, -0.0007, 0, 590527, 0, 0];
     [stored, ok] = calphad.gibbs.endmember_G(database, 'CEMENTITE_D011', {{'FE'}, {'C'}}, T);
     require(ok, 'cementite FE:C');
     check_close('cementite FE:C', stored, sgte_value(cementite, T));
@@ -303,8 +303,8 @@ function check_fe_c_cited()
         database, 'CEMENTITE_D011', {1, [1; 0]}, 400);
     require(cementite.ok && cementite.p == 0.28 && cementite.afm_factor == -3, ...
         'cementite uses p = 0.28 and AFM factor -3');
-    require(cementite.Tc_raw == 485 && cementite.beta_raw == 1.51, 'cementite FE:C magnetic');
-    check_ihj_p('cementite 400 K', cementite, 400, 485, 1.51, 0.28);
+    require(cementite.Tc_raw == 485 && cementite.beta_raw == 1.008, 'cementite FE:C magnetic');
+    check_ihj_p('cementite 400 K', cementite, 400, 485, 1.008, 0.28);
     vacant_mag = calphad.magnetic.cementite_gibbs( ...
         database, 'CEMENTITE_D011', {1, [0; 1]}, 400);
     require(vacant_mag.ok && vacant_mag.Tc_raw == 485 && vacant_mag.beta_raw == 1.51, ...
