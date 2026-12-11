@@ -20,7 +20,15 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
 from mixing import SCHEIL_MIXING, LiquidMixer  # noqa: E402
-from path import load_invariants, load_liquid_ties, mole_fraction_carbon, solid_diffusion_increment, solidify  # noqa: E402
+from path import (  # noqa: E402
+    load_invariants,
+    load_liquid_ties,
+    mole_fraction_carbon,
+    solid_diffusion_increment,
+    solidify,
+    weight_percent_carbon,
+)
+from sand_casting import save_figures, solidify_section  # noqa: E402
 
 ROOT = HERE.parents[1]
 TIES = ROOT / "matlab" / "examples" / "fe_c_liquid_solid_ties.csv"
@@ -56,10 +64,18 @@ def main() -> None:
     microstructure = _microstructure(records)
     micro_path = OUT / "fe1020_last_liquid_microstructure.png"
     fraction_path = OUT / "fe1020_solid_fraction_vs_distance.png"
+    carbon_path = OUT / "fe1020_carbon_vs_solid_fraction.png"
     _plot_microstructure(microstructure, last, micro_path)
     _plot_fraction(records, fraction_path)
+    _plot_carbon(records, carbon_path)
+    casting = solidify_section(records)
+    still, gif = save_figures(casting, OUT)
+    print(f"Sand casting Allen-Cahn steps: {casting['steps']}")
     print(f"Wrote {micro_path}")
     print(f"Wrote {fraction_path}")
+    print(f"Wrote {carbon_path}")
+    print(f"Wrote {still}")
+    print(f"Wrote {gif}")
 
 
 def _write_path(records) -> None:
@@ -154,6 +170,33 @@ def _plot_microstructure(field: dict, last, path: Path) -> None:
         Patch(facecolor=np.array([36, 78, 150]) / 255.0, label="austenite (fcc)"),
         Patch(facecolor=np.array([214, 176, 64]) / 255.0, label="last liquid"),
     ], loc="upper center", bbox_to_anchor=(0.5, -0.22), ncol=3, frameon=False)
+    figure.tight_layout()
+    figure.savefig(path, dpi=140, bbox_inches="tight")
+    plt.close(figure)
+
+
+def _plot_carbon(records, path: Path) -> None:
+    solid_fraction = np.array([record.solid_fraction for record in records])
+    liquid = weight_percent_carbon([record.x_liquid for record in records])
+    shell = weight_percent_carbon([record.x_solid for record in records])
+    peritectic = max(
+        (record.solid_fraction for record in records if record.phase == "BCC_A2"),
+        default=None,
+    )
+    figure, axis = plt.subplots(figsize=(8.2, 5.2))
+    axis.plot(solid_fraction, liquid, color="#b8860b", linewidth=2.5, label="Liquid")
+    axis.plot(solid_fraction, shell, color="#1f4e79", linewidth=2.5, label="Solid forming")
+    if peritectic is not None:
+        axis.axvline(peritectic, color="#8c4a32", linewidth=1.2, linestyle="--", label="Peritectic")
+    axis.set_xlim(0.0, solid_fraction[-1])
+    axis.set_xlabel("Solid fraction")
+    axis.set_ylabel("Carbon (wt%)")
+    axis.set_title(
+        "1020 steel Scheil path, 0.20 wt% C\n"
+        "Assessed Fe–C liquidus and solidus"
+    )
+    axis.grid(True, linewidth=0.4, alpha=0.5)
+    axis.legend(frameon=False)
     figure.tight_layout()
     figure.savefig(path, dpi=140, bbox_inches="tight")
     plt.close(figure)

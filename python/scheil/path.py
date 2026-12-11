@@ -25,6 +25,13 @@ def mole_fraction_carbon(weight_percent: float) -> float:
     return n_carbon / (n_carbon + n_iron)
 
 
+def weight_percent_carbon(x_carbon) -> np.ndarray:
+    """Weight percent from the same atomic weights used for the alloy."""
+    x_carbon = np.asarray(x_carbon, dtype=float)
+    mass = x_carbon * ATOMIC_MASS_C + (1.0 - x_carbon) * ATOMIC_MASS_FE
+    return 100.0 * x_carbon * ATOMIC_MASS_C / mass
+
+
 @dataclass
 class ScheilRecord:
     temperature: float
@@ -116,6 +123,7 @@ def solidify(ties: list[dict], invariants: list[dict], x_alloy: float, mixer: Li
     secondary = _sorted_unique(fcc)
     liquidus = _at_composition(primary, x_alloy)
     schedule = [point for point in primary if point["T"] <= liquidus["T"] + 1e-9]
+    schedule.append(liquidus)
     schedule += [point for point in secondary if point["T"] < peritectic["T"] - 1e-6]
     schedule = _densify(sorted(schedule, key=lambda point: point["T"]))
     schedule = sorted(schedule, key=lambda point: -point["T"])
