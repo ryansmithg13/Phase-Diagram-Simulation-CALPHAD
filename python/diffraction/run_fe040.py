@@ -52,30 +52,42 @@ def main() -> None:
 
 
 def _plot_bragg(pattern, path: Path) -> None:
-    colors = {"bcc": "#1f4e79", "fcc": "#b45309"}
-    figure, axes = plt.subplots(1, 2, figsize=(11.2, 4.6))
-    for axis, coordinate, label in (
-        (axes[0], "two_theta_deg", r"2$\theta$ (degrees)"),
-        (axes[1], "q_per_A", r"$q = 4\pi\sin\theta / \lambda$ (1/Å)"),
-    ):
-        for phase_name in ("bcc", "fcc"):
-            chosen = [peak for peak in pattern.peaks if peak.phase == phase_name]
-            if not chosen:
-                continue
-            x = [getattr(peak, coordinate) for peak in chosen]
-            y = [peak.intensity for peak in chosen]
-            axis.vlines(x, 0.0, y, colors=colors[phase_name], linewidth=1.6, label=phase_name)
-        axis.set_xlabel(label)
-        axis.set_ylabel("Intensity, strongest peak = 100")
-        axis.set_ylim(bottom=0.0)
-        axis.set_yscale("log")
-        axis.set_ylim(0.02, 200.0)
-        axis.grid(True, linewidth=0.4, alpha=0.5)
-        axis.legend(frameon=False)
+    colors = {"bcc": "#1f4e79", "fcc": "#b45309", "cementite": "#6b3fa0"}
+    names = {"bcc": "bcc ferrite", "fcc": "fcc austenite", "cementite": "cementite"}
+    figure, axis = plt.subplots(figsize=(8.8, 5.2))
+    q_values = []
+    for phase_name in ("bcc", "fcc", "cementite"):
+        chosen = [peak for peak in pattern.peaks if peak.phase == phase_name]
+        if not chosen:
+            continue
+        q = [peak.q_per_A for peak in chosen]
+        intensity = [peak.intensity for peak in chosen]
+        q_values.extend(q)
+        axis.vlines(q, 0.0, intensity, colors=colors[phase_name], linewidth=1.6, label=names[phase_name])
+    axis.set_xlabel(r"$q = 4\pi\sin\theta / \lambda$ (Å$^{-1}$)")
+    axis.set_ylabel("Intensity, strongest peak = 100")
+    axis.set_yscale("log")
+    axis.set_ylim(0.02, 200.0)
+    if q_values:
+        pad = 0.15
+        axis.set_xlim(min(q_values) - pad, max(q_values) + pad)
+    wavelength = pattern.wavelength_A
+
+    def q_to_two_theta(q):
+        sine = np.clip(np.asarray(q, dtype=float) * wavelength / (4.0 * np.pi), -1.0, 1.0)
+        return np.degrees(2.0 * np.arcsin(sine))
+
+    def two_theta_to_q(two_theta):
+        return 4.0 * np.pi * np.sin(np.radians(np.asarray(two_theta, dtype=float)) / 2.0) / wavelength
+
+    top = axis.secondary_xaxis("top", functions=(q_to_two_theta, two_theta_to_q))
+    top.set_xlabel(r"2$\theta$ (degrees)")
+    axis.grid(True, linewidth=0.4, alpha=0.5)
+    axis.legend(frameon=False)
     carbon = "n/a" if pattern.austenite_wt_c is None else f"{pattern.austenite_wt_c:.2f} wt% C"
     lattice = "n/a" if pattern.austenite_a_A is None else f"{pattern.austenite_a_A:.4f} Å"
-    figure.suptitle(
-        f"0.40 wt% C RVE, Cu Kα, λ = {pattern.wavelength_A:.2f} Å\n"
+    axis.set_title(
+        f"0.40 wt% C RVE, Cu Kα, λ = {wavelength:.2f} Å\n"
         f"bcc a = 2.8665 Å; retained austenite a = {lattice} at {carbon}"
     )
     figure.tight_layout()
