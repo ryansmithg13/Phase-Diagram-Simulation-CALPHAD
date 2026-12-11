@@ -23,27 +23,29 @@ function database = fe_c_interactions()
 %   Redlich-Kister difference is first constituent minus second.
 %
 %   Cementite has no excess L in any description that was actually read.
-%   The same supplementary file writes two end-members and no
-%   L(CEMENTITE,FE:C,VA). Those end-members are entered as G, not as an
-%   invented interaction:
-%     G(FE:C) = -8983 + 658.38 T - 113.578 T ln T - 0.003059 T^2 + 610500/T
-%               tag 16Goe (Goehring, Fabrichnaya, Leineweber, Mittemeijer,
-%               CALPHAD 52 (2016) 38-46; the paper itself was not opened)
+%   G(FE:C) is the stoichiometric cementite function printed in the appendix
+%   TDB of J. E. Bechter, "Data-driven Thermodynamic Modelling and
+%   Uncertainty Quantification of the Binary Iron-Carbon System," master's
+%   thesis, Montanuniversitaet Leoben, September 2022, open PDF
+%   https://pure.unileoben.ac.at/ws/portalfiles/portal/18601377/AC16854681.pdf
+%   Bechter states that cementite was accepted from P. Gustafson, Scand. J.
+%   Metall. 14 (1985) 259-267, and was not reoptimized. The journal article
+%   itself was not opened. The printed function, 273 K to 6000 K, is
+%     G(FE:C) = -10195.860754 + 690.949887637 T - 118.47637 T ln T
+%               - 0.0007 T^2 + 590527/T
+%   B. Hallstedt et al., CALPHAD 34 (2010) 129-133, was not opened. The
+%   pycalphad cementite page quotes a Hallstedt TDB whose 163-6000 K piece
+%   is this same polynomial, and says that file differs slightly from the
+%   published TDB for parser compatibility. The low-temperature pieces on
+%   that page were not entered.
+%   G(FE:VA) stays the Goehring supplementary end-member. Gustafson's
+%   description in the thesis is (Fe)3(C) only, so no vacancy end-member
+%   was read to replace it:
 %     G(FE:VA) = 3*GHSERFE + 44782 - 11.59 T    tag 16Goe
 %   GHSERFE is the function printed in that file:
 %     298.15-1811: 1225.7 + 124.134 T - 23.5143 T ln T - 0.00439752 T^2
 %                  - 5.8927e-8 T^3 + 77359/T
 %     1811-6000:  -25383.581 + 299.31255 T - 46 T ln T + 2.29603e31 T^(-9)
-%   P. Gustafson, Scand. J. Metall. 14 (1985) 259-267, was not available
-%   as open text. The open thesis of S. Bechter (Montanuniversitaet Leoben,
-%   2022, https://pure.unileoben.ac.at/ws/portalfiles/portal/18601377/AC16854681.pdf)
-%   reproduces Gustafson's cementite as the stoichiometric compound (Fe)3(C)
-%   with no C,VA interaction. B. Hallstedt et al., CALPHAD 34 (2010) 129-133,
-%   DOI 10.1016/j.calphad.2010.01.004, was not opened. The pycalphad cementite
-%   example quotes a stoichiometric Hallstedt description (no L):
-%   https://pycalphad.org/docs/latest/examples/2_Computing_Properties/3_CementiteAnalysis.html
-%   That quoted description is not entered, so it does not sit beside the
-%   Goehring end-members as a second model.
 %
 %   BCC magnetic parameters in the same supplementary file, structure factor
 %   p = 0.4 and antiferromagnetic factor -1 (TYPE_DEFINITION MAGNETIC -1.0 0.4):
@@ -53,14 +55,12 @@ function database = fe_c_interactions()
 %   Cementite magnetic parameters in that file, evaluated by
 %   calphad.magnetic.cementite_gibbs with p = 0.28 and antiferromagnetic
 %   factor -3 (TYPE_DEFINITION MAGNETIC -3.0 0.28), not by the BCC function:
-%     TC(FE:C) = 485          tag 10Hal (Hallstedt et al. 2010, as cited
-%                             by the supplementary file; that paper was not opened)
-%     BMAGN(FE:C) = 1.51      tag 16Goe
+%     TC(FE:C) = 485          printed with GFECEM in the Bechter appendix
+%     BMAGN(FE:C) = 1.008     same appendix (Gustafson, not reoptimized);
+%                             the pycalphad Hallstedt quote also prints 1.008
 %     TC(FE:VA) = 485         tag 16Goe
-%     BMAGN(FE:VA) = 1.51     tag 16Goe
-%   The pycalphad quote of a Hallstedt description uses BMAGN = 1.008.
-%   That number is not in the supplementary file, and the Hallstedt paper
-%   was not opened, so 1.008 is not stored.
+%     BMAGN(FE:VA) = 1.51     tag 16Goe (no vacancy moment was in the
+%                             stoichiometric description that was read)
 %
 %   Omitted phases and parameters:
 %   - Graphite and diamond are pure carbon; graphite is stored only so
@@ -115,15 +115,15 @@ function database = fe_c_interactions()
         Lpar('HCP_A3', {{'FE'}, {'C', 'VA'}}, 0, -53059, '16Goehring')
         Lpar('HCP_A3', {{'FE'}, {'C', 'VA'}}, 1, -38756, '16Goehring')
         dm.parameter_record('G', 'CEMENTITE_D011', {{'FE'}, {'C'}}, 0, ...
-            dm.piece(298.15, 6000, [-8983, 658.38, -113.578, -0.003059, 0, 610500, 0, 0]), '16Goe')
+            dm.piece(273, 6000, [-10195.860754, 690.949887637, -118.47637, -0.0007, 0, 590527, 0, 0]), '85Gus')
         dm.parameter_record('G', 'CEMENTITE_D011', {{'FE'}, {'VA'}}, 0, ...
             dm.piece(298.15, 6000, cementite_fe_va), '16Goe')
         mag_par('TC', 'BCC_A2', {{'FE'}, {'VA'}}, 1043, '79Agr')
         mag_par('BMAGN', 'BCC_A2', {{'FE'}, {'VA'}}, 2.22, '79Agr')
         mag_par('TC', 'BCC_A2', {{'FE'}, {'C'}}, 1043, '85Gus')
         mag_par('BMAGN', 'BCC_A2', {{'FE'}, {'C'}}, 2.22, '85Gus')
-        mag_par('TC', 'CEMENTITE_D011', {{'FE'}, {'C'}}, 485, '10Hal')
-        mag_par('BMAGN', 'CEMENTITE_D011', {{'FE'}, {'C'}}, 1.51, '16Goe')
+        mag_par('TC', 'CEMENTITE_D011', {{'FE'}, {'C'}}, 485, '85Gus')
+        mag_par('BMAGN', 'CEMENTITE_D011', {{'FE'}, {'C'}}, 1.008, '85Gus')
         mag_par('TC', 'CEMENTITE_D011', {{'FE'}, {'VA'}}, 485, '16Goe')
         mag_par('BMAGN', 'CEMENTITE_D011', {{'FE'}, {'VA'}}, 1.51, '16Goe')
         };
