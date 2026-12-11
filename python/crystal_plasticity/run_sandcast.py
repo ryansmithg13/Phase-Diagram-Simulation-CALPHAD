@@ -244,7 +244,7 @@ def _plot_anneal(grain, before, after, path: Path, which: str) -> None:
 
 
 def _plot_five(grain, simultaneous, sequential, annealed_x, annealed_y, path: Path) -> None:
-    figure, axes = plt.subplots(1, 5, figsize=(16.5, 3.8))
+    figure, axes = plt.subplots(5, 1, figsize=(5.8, 24.0))
     _draw_grains(axes[0], grain, "Original grains")
     _draw_slip(axes[1], simultaneous, "Extrusion slip")
     _draw_slip(axes[2], sequential, "X-then-Y slip")
@@ -254,7 +254,7 @@ def _plot_five(grain, simultaneous, sequential, annealed_x, annealed_y, path: Pa
         "1020 sand casting: grains, both slip fields, both zero-load anneals\n"
         f"Area factor 0.78, cooling rate {SAND_COOLING_RATE_K_S:g} K/s"
     )
-    figure.tight_layout()
+    figure.tight_layout(rect=(0.0, 0.0, 1.0, 0.97))
     figure.savefig(path, dpi=140, bbox_inches="tight")
     plt.close(figure)
     print(f"Wrote {path}")
